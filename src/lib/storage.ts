@@ -2,10 +2,10 @@
 
 export const STORAGE_BUCKET = "uploads";
 
-const supabaseUrl = () => (process.env.NEXT_PUBLIC_SUPABASE_URL || "").replace(/\/+$/, "");
+const supabaseUrl = () => (process.env.NEXT_PUBLIC_SUPABASE_URL || "").trim().replace(/\/+$/, "");
 
 export function storageConfigured() {
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
+  const key = (process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
   return /^https?:\/\//.test(supabaseUrl()) && key.length > 40;
 }
 
