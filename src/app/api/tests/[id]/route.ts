@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { getAnswerCount } from "@/lib/questions";
 
 export async function GET(
   req: NextRequest,
@@ -33,7 +34,10 @@ export async function GET(
     return NextResponse.json({ error: "Test not found" }, { status: 404 });
   }
 
-  return NextResponse.json(test);
+  return NextResponse.json({
+    ...test,
+    questions: test.questions.map((q) => ({ ...q, answerCount: getAnswerCount(q) })),
+  });
 }
 
 export async function PUT(

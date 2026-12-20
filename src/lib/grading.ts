@@ -1,7 +1,5 @@
 import { prisma } from "@/lib/prisma";
-
-const normalize = (s: string) =>
-  s.trim().toLowerCase().replace(/_/g, " ").replace(/\s+/g, " ");
+import { scoreAnswer } from "@/lib/questions";
 
 export async function gradeAttempt(attemptId: string) {
   const attempt = await prisma.testAttempt.findUnique({
@@ -19,72 +17,18 @@ export async function gradeAttempt(attemptId: string) {
     include: { question: true },
   });
 
+  const totalPoints = attempt.test.questions.reduce((sum, q) => sum + q.points, 0);
   let earnedPoints = 0;
-  let totalPoints = 0;
-
-  for (const q of attempt.test.questions) {
-    totalPoints += q.points;
-  }
 
   for (const ans of savedAnswers) {
-    const qPoints = ans.question.points;
+    const share = scoreAnswer(ans.question, ans.userAnswer);
+    const earned = share * ans.question.points;
+    earnedPoints += earned;
 
-    if (ans.question.questionType === "NOTE_COMPLETION") {
-      let correctBlanks: Record<string, string> | null = null;
-      try {
-        const parsed = JSON.parse(ans.question.correctAnswer);
-        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-          correctBlanks = parsed;
-        }
-      } catch {}
-
-      if (correctBlanks) {
-        let userBlanks: Record<string, string> = {};
-        try {
-          const parsedUser = JSON.parse(ans.userAnswer);
-          if (parsedUser && typeof parsedUser === "object") userBlanks = parsedUser;
-        } catch {}
-
-        let blanksCorrect = 0;
-        const blankKeys = Object.keys(correctBlanks);
-        for (const key of blankKeys) {
-          if (
-            userBlanks[key] &&
-            normalize(userBlanks[key]) === normalize(correctBlanks[key] || "")
-          ) {
-            blanksCorrect++;
-          }
-        }
-        const totalBlanks = blankKeys.length;
-        const earned =
-          totalBlanks > 0 ? (blanksCorrect / totalBlanks) * qPoints : 0;
-        const isCorrect = blanksCorrect === totalBlanks && totalBlanks > 0;
-        earnedPoints += earned;
-
-        await prisma.answer.update({
-          where: { id: ans.id },
-          data: { isCorrect, points: Math.round(earned) },
-        });
-      } else {
-        const isCorrect =
-          normalize(ans.userAnswer) === normalize(ans.question.correctAnswer);
-        await prisma.answer.update({
-          where: { id: ans.id },
-          data: { isCorrect, points: isCorrect ? qPoints : 0 },
-        });
-        if (isCorrect) earnedPoints += qPoints;
-      }
-    } else {
-      const isCorrect =
-        normalize(ans.userAnswer) === normalize(ans.question.correctAnswer);
-
-      await prisma.answer.update({
-        where: { id: ans.id },
-        data: { isCorrect, points: isCorrect ? qPoints : 0 },
-      });
-
-      if (isCorrect) earnedPoints += qPoints;
-    }
+    await prisma.answer.update({
+      where: { id: ans.id },
+      data: { isCorrect: share === 1, points: Math.round(earned) },
+    });
   }
 
   const bandScore = totalPoints > 0

@@ -3,17 +3,22 @@
 import { useEffect, useState, useCallback, useRef } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { countWords } from "@/lib/utils";
+import { buildNumbering, formatRange, parseOptions, resolveSelections } from "@/lib/questions";
 import { ProctorGuard } from "@/components/test/ProctorGuard";
+import { getAnswerStore } from "@/lib/offline/answer-store";
+import { isOnline, syncAttempt, type SyncResult } from "@/lib/offline/sync";
 
 interface Question {
   id: string;
   questionText: string;
   questionType: string;
-  options: string[] | null;
+  options: unknown;
+  answerCount: number;
   imageUrl: string | null;
   section: number;
   passageText: string | null;
   passageTitle: string | null;
+  instruction?: string | null;
   order: number;
   points: number;
 }
@@ -96,6 +101,12 @@ export default function TestTakingPage() {
   const [examDeadline, setExamDeadline] = useState<Date | null>(null);
   const [examTimeLeft, setExamTimeLeft] = useState<string | null>(null);
   const timerRef = useRef<NodeJS.Timeout | null>(null);
+  // Offline support: every change goes to the local SQLite store first, then to the server.
+  const [online, setOnline] = useState(true);
+  const [unsynced, setUnsynced] = useState(0);
+  const [submitPending, setSubmitPending] = useState(false);
+  const [syncMessage, setSyncMessage] = useState("");
+  const syncTimer = useRef<NodeJS.Timeout | null>(null);
 
   // Fetch exam schedule deadline
   useEffect(() => {
@@ -257,59 +268,134 @@ export default function TestTakingPage() {
     return `${m.toString().padStart(2, "0")}:${s.toString().padStart(2, "0")}`;
   };
 
-  const setAnswer = useCallback((questionId: string, value: string) => {
-    setAnswers((prev) => ({ ...prev, [questionId]: value }));
+  const refreshUnsynced = useCallback(async (attemptId: string) => {
+    const st = await (await getAnswerStore()).attemptState(attemptId);
+    setUnsynced(st?.unsynced ?? 0);
   }, []);
 
+  const runSync = useCallback(async (complete = false): Promise<SyncResult | null> => {
+    if (!attempt) return null;
+    const result = await syncAttempt(attempt.id, { complete });
+    setOnline(isOnline() && result.state !== "offline");
+    if (result.message) setSyncMessage(result.message);
+    await refreshUnsynced(attempt.id);
+    return result;
+  }, [attempt, refreshUnsynced]);
+
+  const scheduleSync = useCallback(() => {
+    if (syncTimer.current) clearTimeout(syncTimer.current);
+    syncTimer.current = setTimeout(() => { runSync(); }, 2000);
+  }, [runSync]);
+
+  const saveLocal = useCallback((kind: "answer" | "writing", itemId: string, value: string) => {
+    if (!attempt) return;
+    getAnswerStore()
+      .then((store) => store.put(attempt.id, kind, itemId, value))
+      .then(() => refreshUnsynced(attempt.id))
+      .catch((err) => console.error("[offline] save failed", err));
+    scheduleSync();
+  }, [attempt, refreshUnsynced, scheduleSync]);
+
+  const setAnswer = useCallback((questionId: string, value: string) => {
+    setAnswers((prev) => ({ ...prev, [questionId]: value }));
+    saveLocal("answer", questionId, value);
+  }, [saveLocal]);
+
+  const setWriting = useCallback((taskId: string, value: string) => {
+    setWritingContent((prev) => ({ ...prev, [taskId]: value }));
+    saveLocal("writing", taskId, value);
+  }, [saveLocal]);
+
+  // When an attempt opens: restore answers (local database first, then the server) and
+  // copy answers kept only in localStorage into the local database.
+  useEffect(() => {
+    if (!attempt) return;
+    let cancelled = false;
+    (async () => {
+      const store = await getAnswerStore();
+      await store.ensureAttempt(attempt.id, testId);
+      const local = await store.list(attempt.id);
+      let server: { answers: Record<string, string>; writing: Record<string, string> } | null = null;
+      try {
+        const res = await fetch(`/api/attempts/${attempt.id}/sync`, { cache: "no-store" });
+        if (res.ok) server = await res.json();
+      } catch {}
+      if (cancelled) return;
+      const has = (kind: string, id: string) => local.some((a) => a.kind === kind && a.itemId === id);
+      const fromLocal = (kind: string) =>
+        Object.fromEntries(local.filter((a) => a.kind === kind).map((a) => [a.itemId, a.value]));
+      setAnswers((prev) => {
+        for (const [k, v] of Object.entries(prev)) if (!has("answer", k)) store.put(attempt.id, "answer", k, v);
+        return { ...(server?.answers || {}), ...prev, ...fromLocal("answer") };
+      });
+      setWritingContent((prev) => {
+        for (const [k, v] of Object.entries(prev)) if (!has("writing", k)) store.put(attempt.id, "writing", k, v);
+        return { ...(server?.writing || {}), ...prev, ...fromLocal("writing") };
+      });
+      const st = await store.attemptState(attempt.id);
+      if (st?.submitRequestedAt && !st.closedAt) setSubmitPending(true);
+      await refreshUnsynced(attempt.id);
+    })();
+    return () => { cancelled = true; };
+  }, [attempt, testId, refreshUnsynced]);
+
+  // Background sync: every 15 s (5 s while a submit waits) and as soon as the connection returns.
+  useEffect(() => {
+    if (!attempt) return;
+    const update = () => setOnline(isOnline());
+    const back = () => { update(); runSync(submitPending); };
+    update();
+    window.addEventListener("online", back);
+    window.addEventListener("offline", update);
+    const timer = setInterval(() => { runSync(submitPending); }, submitPending ? 5000 : 15000);
+    return () => {
+      window.removeEventListener("online", back);
+      window.removeEventListener("offline", update);
+      clearInterval(timer);
+    };
+  }, [attempt, runSync, submitPending]);
+
+  const finishLocally = useCallback(() => {
+    localStorage.removeItem(`${STORAGE_KEY}-answers`);
+    localStorage.removeItem(`${STORAGE_KEY}-writing`);
+    localStorage.removeItem(`${STORAGE_KEY}-timeLeft`);
+    router.push(`/student/tests/${testId}/result`);
+  }, [STORAGE_KEY, router, testId]);
+
+  // A submit made offline completes here once the server confirms it.
+  useEffect(() => {
+    if (!submitPending || !attempt) return;
+    const check = async () => {
+      const st = await (await getAnswerStore()).attemptState(attempt.id);
+      if (st?.closedAt) finishLocally();
+    };
+    const timer = setInterval(check, 2000);
+    return () => clearInterval(timer);
+  }, [submitPending, attempt, finishLocally]);
+
   const handleSubmit = async () => {
-    if (!attempt || submitting) return;
+    if (!attempt || submitting || submitPending) return;
     setSubmitting(true);
+    setSyncMessage("");
 
     try {
-      // For writing tests, submit writing content first
-      if (test?.type === "WRITING" && test.writingTasks.length > 0) {
-        for (const task of test.writingTasks) {
-          const content = writingContent[task.id] || "";
-          if (content.trim()) {
-            await fetch("/api/writing-submissions", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                attemptId: attempt.id,
-                writingTaskId: task.id,
-                content,
-                wordCount: countWords(content),
-              }),
-            });
-          }
-        }
+      // Record the final state and the submit request locally before touching the network,
+      // so nothing is lost if the connection drops now.
+      const store = await getAnswerStore();
+      await store.ensureAttempt(attempt.id, testId);
+      for (const [questionId, value] of Object.entries(answers)) await store.put(attempt.id, "answer", questionId, value);
+      for (const [taskId, value] of Object.entries(writingContent)) await store.put(attempt.id, "writing", taskId, value);
+      await store.requestSubmit(attempt.id);
+
+      const result = await runSync(true);
+      if (result?.completed) {
+        if (result.state === "closed" && result.message) alert(result.message);
+        finishLocally();
+        return;
       }
-
-      // Submit answers and complete attempt
-      const answerArray = Object.entries(answers).map(
-        ([questionId, userAnswer]) => ({
-          questionId,
-          userAnswer,
-        })
-      );
-
-      const res = await fetch(`/api/attempts/${attempt.id}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          answers: answerArray,
-          status: "COMPLETED",
-        }),
-      });
-
-      if (!res.ok) throw new Error("Cavablar göndərilmədi");
-
-      // Clear saved data on successful submit
-      localStorage.removeItem(`${STORAGE_KEY}-answers`);
-      localStorage.removeItem(`${STORAGE_KEY}-writing`);
-      localStorage.removeItem(`${STORAGE_KEY}-timeLeft`);
-
-      router.push(`/student/tests/${testId}/result`);
+      // Offline or server trouble: answers are safe locally and will be sent automatically.
+      setSubmitPending(true);
+      setSubmitting(false);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Xəta baş verdi");
       setSubmitting(false);
@@ -336,31 +422,26 @@ export default function TestTakingPage() {
 
   const questions = test.questions;
 
-  // Build sequential question numbering (1, 2, 3...) that skips passage/part placeholders (points=0)
-  // and respects section order. Maps questionId -> displayNumber.
-  const questionNumberMap: Record<string, number> = (() => {
-    const map: Record<string, number> = {};
-    const realQs = questions.filter((q) => q.points > 0);
-    const bySection = new Map<number, Question[]>();
-    for (const q of realQs) {
-      const sec = q.section || 1;
-      if (!bySection.has(sec)) bySection.set(sec, []);
-      bySection.get(sec)!.push(q);
-    }
-    const sortedSecs = Array.from(bySection.entries()).sort((a, b) => a[0] - b[0]);
-    let counter = 1;
-    for (const [, qs] of sortedSecs) {
-      const sorted = [...qs].sort((a, b) => a.order - b.order);
-      for (const q of sorted) {
-        map[q.id] = counter++;
-      }
-    }
-    return map;
-  })();
+  // Exam numbers per question; a "choose TWO" question covers two numbers (e.g. 21–22).
+  const numbering = buildNumbering(questions);
 
   return (
     <div className="flex gap-6">
       {attempt && <ProctorGuard attemptId={attempt.id} enabled={true} />}
+      {submitPending && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-md rounded-lg bg-card p-6 text-center shadow-xl">
+            <h2 className="mb-2 text-lg font-bold text-foreground">Test bitirildi</h2>
+            <p className="text-sm text-foreground">
+              {online
+                ? "Cavablarınız serverə göndərilir..."
+                : "İnternet bağlantısı yoxdur. Cavablarınız bu kompüterdə təhlükəsiz saxlanıb və bağlantı bərpa olunan kimi avtomatik göndəriləcək."}
+            </p>
+            <p className="mt-3 text-xs font-semibold text-destructive">Səhifəni və brauzeri bağlamayın.</p>
+            {syncMessage && <p className="mt-2 text-xs text-muted-foreground">{syncMessage}</p>}
+          </div>
+        </div>
+      )}
       {/* Sidebar - Question Navigation */}
       <div className="w-48 shrink-0">
         <div className="sticky top-6 space-y-4">
@@ -423,10 +504,17 @@ export default function TestTakingPage() {
                         }
                       } else {
                         // Fallback: no {{number}} blanks found, show by sequential number
-                        items.push({ id: q.id, num: questionNumberMap[q.id] || q.order, answered: !!answers[q.id] });
+                        items.push({ id: q.id, num: numbering[q.id].start, answered: !!answers[q.id] });
                       }
                     } else {
-                      items.push({ id: q.id, num: questionNumberMap[q.id] || q.order, answered: !!answers[q.id] });
+                      const { start, end } = numbering[q.id];
+                      const chosen =
+                        end > start
+                          ? resolveSelections(answers[q.id] || "", parseOptions(q.options)).indexes.length
+                          : answers[q.id] ? 1 : 0;
+                      for (let num = start; num <= end; num++) {
+                        items.push({ id: q.id, num, answered: num - start < chosen });
+                      }
                     }
                   }
                   items.sort((a, b) => a.num - b.num);
@@ -467,6 +555,19 @@ export default function TestTakingPage() {
           >
             {submitting ? "Göndərilir..." : "Testi Bitir"}
           </button>
+
+          <div
+            className={`rounded-lg border p-3 text-xs ${
+              online ? "border-green-200 bg-green-50 text-green-800" : "border-amber-300 bg-amber-50 text-amber-900"
+            }`}
+          >
+            <p className="font-semibold">{online ? "● Onlayn" : "● İnternet yoxdur"}</p>
+            <p className="mt-1">
+              {unsynced === 0
+                ? "Bütün cavablar serverdə saxlanıb."
+                : `${unsynced} cavab bu kompüterdə saxlanıb${online ? ", göndərilir..." : ". İnternet gələndə göndəriləcək."}`}
+            </p>
+          </div>
         </div>
       </div>
 
@@ -507,7 +608,7 @@ export default function TestTakingPage() {
                         PART {partNum}
                         {partTitle && <span className="ml-2 font-medium text-foreground">{partTitle}</span>}
                         <span className="ml-2 text-xs font-normal text-muted-foreground">
-                          Questions {realQuestions[0] ? questionNumberMap[realQuestions[0].id] : ""}-{realQuestions[realQuestions.length - 1] ? questionNumberMap[realQuestions[realQuestions.length - 1].id] : ""}
+                          Questions {numbering[realQuestions[0]?.id]?.start}-{numbering[realQuestions[realQuestions.length - 1]?.id]?.end}
                         </span>
                       </h3>
                     </div>
@@ -545,7 +646,7 @@ export default function TestTakingPage() {
                               )}
                               <QuestionRenderer
                                 question={{...q, imageUrl: null}}
-                                index={(questionNumberMap[q.id] || 1) - 1}
+                                number={formatRange(numbering[q.id])}
                                 answer={answers[q.id] || ""}
                                 onAnswer={setAnswer}
                               />
@@ -602,8 +703,8 @@ export default function TestTakingPage() {
                           {(() => {
                             const realSec = secQuestions.filter(q => q.points > 0);
                             if (realSec.length === 0) return "";
-                            const first = questionNumberMap[realSec[0].id];
-                            const last = questionNumberMap[realSec[realSec.length - 1].id];
+                            const first = numbering[realSec[0].id].start;
+                            const last = numbering[realSec[realSec.length - 1].id].end;
                             return `Questions ${first}-${last}`;
                           })()}
                         </h4>
@@ -612,7 +713,7 @@ export default function TestTakingPage() {
                             <QuestionRenderer
                               key={q.id}
                               question={q}
-                              index={(questionNumberMap[q.id] || 1) - 1}
+                              number={formatRange(numbering[q.id])}
                               answer={answers[q.id] || ""}
                               onAnswer={setAnswer}
                             />
@@ -655,12 +756,7 @@ export default function TestTakingPage() {
                 <div className="rounded-lg border border-border bg-card p-4">
                   <textarea
                     value={writingContent[task.id] || ""}
-                    onChange={(e) =>
-                      setWritingContent((prev) => ({
-                        ...prev,
-                        [task.id]: e.target.value,
-                      }))
-                    }
+                    onChange={(e) => setWriting(task.id, e.target.value)}
                     placeholder="Cavabınızı buraya yazın..."
                     className="min-h-[300px] w-full resize-y rounded-md border border-input bg-background p-3 text-sm text-foreground placeholder:text-muted-foreground focus:border-ring focus:outline-none focus:ring-1 focus:ring-ring"
                   />
@@ -686,42 +782,19 @@ export default function TestTakingPage() {
 // Question Renderer Component
 function QuestionRenderer({
   question,
-  index,
+  number,
   answer,
   onAnswer,
 }: {
   question: Question;
-  index: number;
+  number: string;
   answer: string;
   onAnswer: (questionId: string, value: string) => void;
 }) {
-  const options: string[] = (() => {
-    try {
-      const raw = question.options;
-      if (!raw) return [];
-      // New MCQ format: { items: [...], maxSelections: N }
-      if (typeof raw === "object" && !Array.isArray(raw) && (raw as any).items) {
-        return (raw as any).items;
-      }
-      if (Array.isArray(raw)) return raw as string[];
-      if (typeof raw === "string") {
-        const parsed = JSON.parse(raw);
-        if (parsed && typeof parsed === "object" && parsed.items) return parsed.items;
-        if (Array.isArray(parsed)) return parsed;
-      }
-      return [];
-    } catch {
-      return [];
-    }
-  })();
-
-  const maxSelections: number = (() => {
-    const raw = question.options as any;
-    if (raw && typeof raw === "object" && !Array.isArray(raw) && raw.maxSelections) {
-      return parseInt(raw.maxSelections) || 1;
-    }
-    return 1;
-  })();
+  const options = parseOptions(question.options);
+  const maxSelections = question.answerCount || 1;
+  // Summary completion with a word list: the student picks a letter instead of typing.
+  const hasWordList = question.questionType === "SENTENCE_COMPLETION" && options.length > 0;
 
   // Detect if question text has underscore blanks (e.g. "_____")
   const hasUnderscoreBlanks = /_{2,}/.test(question.questionText);
@@ -729,7 +802,7 @@ function QuestionRenderer({
     question.questionType === "FILL_BLANK" ||
     question.questionType === "SENTENCE_COMPLETION" ||
     question.questionType === "NOTE_COMPLETION";
-  const renderInlineBlanks = hasUnderscoreBlanks && isBlankTextType;
+  const renderInlineBlanks = hasUnderscoreBlanks && isBlankTextType && !hasWordList;
 
   // If inline blanks, parse answer into indexed map
   let inlineAnswers: Record<string, string> = {};
@@ -779,8 +852,13 @@ function QuestionRenderer({
 
   return (
     <div id={`q-${question.id}`} className="rounded-lg border border-border bg-card p-6">
+      {question.instruction && (
+        <div className="mb-4 whitespace-pre-line rounded-md border-l-4 border-primary bg-primary/5 px-4 py-2 text-sm font-medium text-foreground">
+          {question.instruction}
+        </div>
+      )}
       <p className="mb-4 text-sm font-medium leading-7 text-foreground">
-        <span className="mr-2 text-primary">Sual {index + 1}.</span>
+        <span className="mr-2 text-primary">Sual {number}.</span>
         {renderInlineBlanks ? renderTextWithInlineBlanks(question.questionText) : question.questionText}
       </p>
 
@@ -788,7 +866,7 @@ function QuestionRenderer({
         <div className="mb-4">
           <img
             src={question.imageUrl}
-            alt={`Sual ${index + 1} şəkli`}
+            alt={`Sual ${number} şəkli`}
             className="max-w-full rounded-md border border-border"
           />
         </div>
@@ -808,8 +886,8 @@ function QuestionRenderer({
             </p>
           )}
           {options.map((opt, i) => {
-            const selectedAnswers = answer ? answer.split(",").filter(Boolean) : [];
-            const isChecked = selectedAnswers.includes(opt);
+            const selected = resolveSelections(answer, options).indexes;
+            const isChecked = selected.includes(i);
             return (
               <label
                 key={i}
@@ -818,26 +896,24 @@ function QuestionRenderer({
                 <input
                   type={maxSelections > 1 ? "checkbox" : "radio"}
                   name={`q-${question.id}`}
-                  value={opt}
+                  value={opt.label}
                   checked={isChecked}
                   onChange={() => {
                     if (maxSelections > 1) {
-                      let newSelected: string[];
-                      if (isChecked) {
-                        newSelected = selectedAnswers.filter((a) => a !== opt);
-                      } else if (selectedAnswers.length < maxSelections) {
-                        newSelected = [...selectedAnswers, opt];
-                      } else {
-                        newSelected = selectedAnswers;
-                      }
-                      onAnswer(question.id, newSelected.join(","));
+                      let next = selected;
+                      if (isChecked) next = selected.filter((s) => s !== i);
+                      else if (selected.length < maxSelections) next = [...selected, i];
+                      onAnswer(question.id, next.map((s) => options[s].raw).join(","));
                     } else {
-                      onAnswer(question.id, opt);
+                      onAnswer(question.id, opt.raw);
                     }
                   }}
                   className="h-4 w-4 text-primary"
                 />
-                <span className="text-sm text-foreground">{opt}</span>
+                <span className="text-sm text-foreground">
+                  <span className="mr-2 font-semibold">{opt.label}</span>
+                  {opt.value}
+                </span>
               </label>
             );
           })}
@@ -900,7 +976,7 @@ function QuestionRenderer({
       )}
 
       {/* SENTENCE_COMPLETION - only show separate input if no inline underscores */}
-      {question.questionType === "SENTENCE_COMPLETION" && !renderInlineBlanks && (
+      {question.questionType === "SENTENCE_COMPLETION" && !renderInlineBlanks && !hasWordList && (
         <input
           type="text"
           value={answer}
@@ -910,37 +986,21 @@ function QuestionRenderer({
         />
       )}
 
-      {/* MATCHING */}
-      {question.questionType === "MATCHING" && (() => {
-        // Support both old format (string[]) and new format ({rightItems: [{label, value}]})
-        const rawOpts = question.options as any;
-        let matchOptions: { label: string; value: string }[] = [];
-        if (rawOpts && typeof rawOpts === "object" && !Array.isArray(rawOpts) && rawOpts.rightItems) {
-          matchOptions = rawOpts.rightItems.map((r: any) => ({
-            label: r.label || r,
-            value: r.value || r,
-          }));
-        } else if (Array.isArray(rawOpts)) {
-          matchOptions = rawOpts.map((o: string, i: number) => ({
-            label: String.fromCharCode(65 + i),
-            value: o,
-          }));
-        }
-        return (
-          <select
-            value={answer}
-            onChange={(e) => onAnswer(question.id, e.target.value)}
-            className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground focus:border-ring focus:outline-none focus:ring-1 focus:ring-ring"
-          >
-            <option value="">Seçin...</option>
-            {matchOptions.map((opt, i) => (
-              <option key={i} value={opt.label}>
-                {opt.label}. {opt.value}
-              </option>
-            ))}
-          </select>
-        );
-      })()}
+      {/* MATCHING, and summary completion with a word list */}
+      {(question.questionType === "MATCHING" || hasWordList) && (
+        <select
+          value={answer}
+          onChange={(e) => onAnswer(question.id, e.target.value)}
+          className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground focus:border-ring focus:outline-none focus:ring-1 focus:ring-ring"
+        >
+          <option value="">Seçin...</option>
+          {options.map((opt) => (
+            <option key={opt.label} value={opt.label}>
+              {opt.label === opt.value ? opt.label : `${opt.label}. ${opt.value}`}
+            </option>
+          ))}
+        </select>
+      )}
 
       {/* NOTE_COMPLETION - skip if inline blanks already rendered in text */}
       {question.questionType === "NOTE_COMPLETION" && !renderInlineBlanks && (

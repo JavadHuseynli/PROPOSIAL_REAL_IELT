@@ -60,3 +60,6 @@ Thumbs.db
 # sensitive files
 *.sql
 *.csv
+
+# sqlite-wasm build, copied by scripts/copy-sqlite-wasm.cjs
+/public/sqlite/

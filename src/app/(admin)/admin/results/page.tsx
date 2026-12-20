@@ -1,11 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { formatAnswer } from "@/lib/questions";
 
 interface Question {
   id: string;
   questionText: string;
   questionType: string;
+  options: unknown;
   correctAnswer: string;
   order: number;
   points: number;
@@ -16,6 +18,7 @@ interface Answer {
   userAnswer: string;
   isCorrect: boolean;
   points: number;
+  number?: string;
   question: Question;
 }
 
@@ -174,13 +177,13 @@ export default function AdminResultsPage() {
                           }`}
                         >
                           <span
-                            className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
+                            className={`mt-0.5 flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1 text-xs font-bold ${
                               ans.isCorrect
                                 ? "bg-green-200 text-green-800"
                                 : "bg-red-200 text-red-800"
                             }`}
                           >
-                            {idx + 1}
+                            {ans.number || idx + 1}
                           </span>
                           <div className="flex-1 min-w-0">
                             <p className="text-foreground line-clamp-2">
@@ -196,14 +199,14 @@ export default function AdminResultsPage() {
                                       : "text-red-700 font-medium"
                                   }
                                 >
-                                  {ans.userAnswer || "(boş)"}
+                                  {formatAnswer(ans.question, ans.userAnswer) || "(boş)"}
                                 </span>
                               </span>
                               {!ans.isCorrect && (
                                 <span>
                                   <span className="text-muted-foreground">Düzgün: </span>
                                   <span className="text-green-700 font-medium">
-                                    {ans.question.correctAnswer}
+                                    {formatAnswer(ans.question, ans.question.correctAnswer)}
                                   </span>
                                 </span>
                               )}

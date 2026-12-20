@@ -112,6 +112,7 @@ model Question {
   section       Int          @default(1) // passage/section nomresi
   passageText   String?      // reading passage metni (yalniz 1-ci sualda saxlanilir)
   passageTitle  String?      // passage basligi
+  instruction   String?      // qrup telimati ("Write ONE WORD ONLY..."), qrupun ilk sualinda
   order         Int          @default(0)
   points        Int          @default(1)
 

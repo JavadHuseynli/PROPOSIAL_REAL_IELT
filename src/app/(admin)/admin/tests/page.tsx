@@ -150,6 +150,9 @@ export default function AdminTestsPage() {
   const [imageModalPreview, setImageModalPreview] = useState<string | null>(null);
   const [imageUploading, setImageUploading] = useState(false);
 
+  // Tests just created by the Excel import (/admin/tests?imported=id1,id2)
+  const [importedIds, setImportedIds] = useState<string[]>([]);
+
   const fetchTests = async () => {
     try {
       const res = await fetch("/api/tests");
@@ -163,6 +166,12 @@ export default function AdminTestsPage() {
 
   useEffect(() => {
     fetchTests().finally(() => setLoading(false));
+    const ids = new URLSearchParams(window.location.search).get("imported")?.split(",").filter(Boolean) ?? [];
+    if (ids.length > 0) {
+      setImportedIds(ids);
+      fetchTestDetail(ids[0]);
+      window.history.replaceState(null, "", window.location.pathname);
+    }
   }, []);
 
   const fetchTestDetail = async (testId: string) => {
@@ -1008,6 +1017,20 @@ was inspired by {{11}} about Chinese art that she had started collecting in 1915
         </button>
       </div>
 
+      {importedIds.length > 0 && (
+        <div className="mb-4 flex items-start justify-between gap-4 rounded-lg border border-green-300 bg-green-50 p-4 text-sm text-green-800">
+          <div>
+            <p className="font-semibold">✓ Uğurla əlavə edildi: {importedIds.length} test</p>
+            <p className="mt-1">
+              Yeni testlər yaşıl rəngdə göstərilib və aktiv deyil. Sualları yoxlayıb aktivləşdirin.
+            </p>
+          </div>
+          <button onClick={() => setImportedIds([])} className="shrink-0 underline">
+            Bağla
+          </button>
+        </div>
+      )}
+
       <div className="space-y-6">
         {/* Tests table - always full width on top */}
         <div>
@@ -1027,7 +1050,7 @@ was inspired by {{11}} about Chinese art that she had started collecting in 1915
                   <tr
                     key={test.id}
                     className={`cursor-pointer border-b border-border last:border-0 hover:bg-muted/30 ${
-                      selectedTest?.id === test.id ? "bg-muted/50" : ""
+                      selectedTest?.id === test.id ? "bg-muted/50" : importedIds.includes(test.id) ? "bg-green-50" : ""
                     }`}
                     onClick={() => fetchTestDetail(test.id)}
                   >

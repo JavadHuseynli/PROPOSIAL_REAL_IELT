@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { calculateBandScore } from "@/lib/utils";
+import { gradeAttempt } from "@/lib/grading";
 
 // This endpoint can be called by a cron job or admin to auto-complete expired exams
 export async function POST() {
@@ -41,36 +41,21 @@ export async function POST() {
         status: "IN_PROGRESS",
       },
       include: {
-        test: { include: { questions: true } },
+        test: { select: { type: true } },
       },
     });
 
     for (const attempt of attempts) {
       // Auto-grade if L/R
       if (attempt.test.type === "LISTENING" || attempt.test.type === "READING") {
-        const answers = await prisma.answer.findMany({
-          where: { attemptId: attempt.id },
-          include: { question: true },
-        });
-
-        let correct = 0;
-        const total = attempt.test.questions.length;
-
-        for (const ans of answers) {
-          const isCorrect = ans.userAnswer.trim().toLowerCase() === ans.question.correctAnswer.trim().toLowerCase();
-          await prisma.answer.update({
-            where: { id: ans.id },
-            data: { isCorrect, points: isCorrect ? ans.question.points : 0 },
-          });
-          if (isCorrect) correct++;
-        }
+        const result = await gradeAttempt(attempt.id);
 
         await prisma.testAttempt.update({
           where: { id: attempt.id },
           data: {
             status: "COMPLETED",
             completedAt: now,
-            score: calculateBandScore(correct, total || 1),
+            score: result?.bandScore ?? null,
           },
         });
       } else {
