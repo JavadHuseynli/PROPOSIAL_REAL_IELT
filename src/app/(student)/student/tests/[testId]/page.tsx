@@ -5,6 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import { countWords } from "@/lib/utils";
 import { buildNumbering, formatRange, parseOptions, resolveSelections } from "@/lib/questions";
 import { ProctorGuard } from "@/components/test/ProctorGuard";
+import ExamFullscreen from "@/components/test/ExamFullscreen";
 import { getAnswerStore } from "@/lib/offline/answer-store";
 import { isOnline, syncAttempt, type SyncResult } from "@/lib/offline/sync";
 
@@ -273,6 +274,11 @@ export default function TestTakingPage() {
     if (timeLeft > remaining) setTimeLeft(remaining);
   }, [examDeadline, timeLeft]);
 
+  // When the exam ends before the test would, the test timer already counts down to the
+  // exam's end, so a second "exam" countdown would only confuse: show it only when it differs.
+  const examLeftSec = examDeadline ? Math.max(0, Math.floor((examDeadline.getTime() - Date.now()) / 1000)) : null;
+  const showExamClock = !!examTimeLeft && (timeLeft === null || examLeftSec === null || examLeftSec > timeLeft + 60);
+
   // Auto-submit when timer reaches 0
   useEffect(() => {
     if (timeLeft === 0 && attempt && !submitting) {
@@ -502,6 +508,7 @@ export default function TestTakingPage() {
   return (
     <div className={isReading ? "pb-28" : "flex gap-6"}>
       {attempt && <ProctorGuard attemptId={attempt.id} enabled={true} />}
+      <ExamFullscreen attemptId={attempt?.id} />
       {isReading && (
         /* Reading: question numbers, timers and submit in a bar along the bottom, as in the computer-based IELTS */
         <div className="fixed bottom-0 left-0 right-0 z-30 border-t border-border bg-card/95 px-4 py-2 shadow-[0_-2px_8px_rgba(0,0,0,0.06)] backdrop-blur">
@@ -512,7 +519,7 @@ export default function TestTakingPage() {
                   {formatTime(timeLeft)}
                 </p>
               )}
-              {examTimeLeft && (
+              {showExamClock && (
                 <p className={`text-[10px] ${examTimeLeft === "Vaxt bitdi!" ? "text-destructive" : "text-orange-700"}`}>
                   İmtahan: {examTimeLeft}
                 </p>
@@ -594,7 +601,7 @@ export default function TestTakingPage() {
       <div className={isReading ? "hidden" : "w-48 shrink-0"}>
         <div className="sticky top-6 space-y-4">
           {/* Exam deadline timer */}
-          {examTimeLeft && (
+          {showExamClock && (
             <div className={`rounded-lg border p-4 text-center ${
               examTimeLeft === "Vaxt bitdi!" ? "border-destructive bg-destructive/10" : "border-orange-300 bg-orange-50"
             }`}>

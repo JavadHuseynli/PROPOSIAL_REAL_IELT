@@ -40,6 +40,7 @@ const VIOLATION_LABELS: Record<string, string> = {
   WINDOW_BLUR: "Pəncərə dəyişmə",
   COPY_PASTE: "Kopyala/Yapışdır",
   RIGHT_CLICK: "Sağ klik",
+  FULLSCREEN_EXIT: "Tam ekrandan çıxma",
 };
 
 const VIOLATION_COLORS: Record<string, string> = {
@@ -47,6 +48,7 @@ const VIOLATION_COLORS: Record<string, string> = {
   WINDOW_BLUR: "bg-orange-100 text-orange-700",
   COPY_PASTE: "bg-yellow-100 text-yellow-700",
   RIGHT_CLICK: "bg-gray-100 text-gray-700",
+  FULLSCREEN_EXIT: "bg-purple-100 text-purple-700",
 };
 
 interface ScreenCapture {
