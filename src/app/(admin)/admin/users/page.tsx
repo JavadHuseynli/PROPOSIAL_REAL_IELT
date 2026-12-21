@@ -57,7 +57,7 @@ export default function AdminUsersPage() {
   const [importing, setImporting] = useState(false);
   const [importResult, setImportResult] = useState<{
     total: number; success: number; failed: number;
-    results: { name: string; fin: string; status: string }[];
+    results: { name: string; fin: string; group?: string; status: string }[];
   } | null>(null);
 
   const fetchUsers = async () => {
@@ -184,12 +184,14 @@ export default function AdminUsersPage() {
       fd.append("file", importFile);
       if (importGroupId) fd.append("groupId", importGroupId);
       const res = await fetch("/api/users/import", { method: "POST", body: fd });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Import uqursuz oldu");
+      const text = await res.text();
+      let data: any = {};
+      try { data = text ? JSON.parse(text) : {}; } catch { data = { error: `Server xətası (HTTP ${res.status})` }; }
+      if (!res.ok) throw new Error(data.error || `İdxal alınmadı (HTTP ${res.status})`);
       setImportResult(data);
-      await fetchUsers();
+      await Promise.all([fetchUsers(), fetchGroups()]);
     } catch (err: any) {
-      setImportResult({ total: 0, success: 0, failed: 0, results: [{ name: "", fin: "", status: err.message }] });
+      setImportResult({ total: 0, success: 0, failed: 1, results: [{ name: "", fin: "", status: err.message }] });
     } finally {
       setImporting(false);
     }
@@ -262,10 +264,10 @@ export default function AdminUsersPage() {
             Excel Export ({filteredUsers.length})
           </button>
           <button
-            onClick={() => { setShowImportModal(true); setImportResult(null); setImportFile(null); }}
-            className="rounded-md border border-border bg-card px-4 py-2 text-sm font-medium text-foreground hover:bg-muted"
+            onClick={() => { setShowImportModal(true); setImportResult(null); setImportFile(null); setImportGroupId(""); }}
+            className="rounded-md border border-primary bg-primary/5 px-4 py-2 text-sm font-medium text-primary hover:bg-primary/10"
           >
-            Excel Import
+            İstifadəçiləri əlavə et (Excel)
           </button>
           <button
             onClick={openCreateModal}
@@ -538,25 +540,28 @@ export default function AdminUsersPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
           <div className="w-full max-w-lg rounded-lg border border-border bg-card p-6 shadow-lg">
             <h2 className="mb-4 text-lg font-semibold text-foreground">
-              Excel-den Import
+              İstifadəçiləri Excel ilə əlavə et
             </h2>
 
             {!importResult ? (
               <div className="space-y-4">
                 <div className="rounded-md border border-dashed border-border bg-muted/30 p-6 text-center">
                   <p className="mb-3 text-sm text-muted-foreground">
-                    Excel faylinda 2 sutun olmalidir: <b>Ad Soyad</b> ve <b>FIN</b>
+                    Sütunlar: <b>Ad Soyad</b>, <b>FIN</b> və istəyə görə <b>Qrup</b>.
+                  </p>
+                  <p className="mb-3 text-xs text-muted-foreground">
+                    Tələbə FIN kodu ilə daxil olur, ilk parol da FIN kodudur. Olmayan qrup avtomatik yaradılır.
                   </p>
                   <a
                     href="/api/users/template"
                     className="inline-block rounded-md border border-primary bg-primary/5 px-4 py-2 text-sm font-medium text-primary hover:bg-primary/10"
                   >
-                    Shablon Yukle (.xlsx)
+                    Şablonu yüklə (.xlsx)
                   </a>
                 </div>
 
                 <div>
-                  <label className="mb-1 block text-sm font-medium text-foreground">Excel Fayl</label>
+                  <label className="mb-1 block text-sm font-medium text-foreground">Excel faylı</label>
                   <input
                     type="file"
                     accept=".xlsx,.xls"
@@ -572,7 +577,7 @@ export default function AdminUsersPage() {
                     onChange={(e) => setImportGroupId(e.target.value)}
                     className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                   >
-                    <option value="">Qrup secin</option>
+                    <option value="">Excel-dəki “Qrup” sütununa görə</option>
                     {groups.map((g) => (
                       <option key={g.id} value={g.id}>{g.name}</option>
                     ))}
@@ -584,14 +589,14 @@ export default function AdminUsersPage() {
                     onClick={() => setShowImportModal(false)}
                     className="rounded-md border border-border px-4 py-2 text-sm font-medium text-foreground hover:bg-muted"
                   >
-                    Legv et
+                    Ləğv et
                   </button>
                   <button
                     onClick={handleImport}
                     disabled={!importFile || importing}
                     className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
                   >
-                    {importing ? "Import edilir..." : "Import Et"}
+                    {importing ? "Əlavə edilir..." : "Əlavə et"}
                   </button>
                 </div>
               </div>
@@ -601,15 +606,15 @@ export default function AdminUsersPage() {
                 <div className="grid grid-cols-3 gap-3">
                   <div className="rounded-md bg-muted p-3 text-center">
                     <p className="text-2xl font-bold text-foreground">{importResult.total}</p>
-                    <p className="text-xs text-muted-foreground">Umumi</p>
+                    <p className="text-xs text-muted-foreground">Ümumi</p>
                   </div>
                   <div className="rounded-md bg-green-50 p-3 text-center">
                     <p className="text-2xl font-bold text-green-700">{importResult.success}</p>
-                    <p className="text-xs text-green-600">Ugurlu</p>
+                    <p className="text-xs text-green-600">Uğurlu</p>
                   </div>
                   <div className="rounded-md bg-red-50 p-3 text-center">
                     <p className="text-2xl font-bold text-red-700">{importResult.failed}</p>
-                    <p className="text-xs text-red-600">Ugursuz</p>
+                    <p className="text-xs text-red-600">Uğursuz</p>
                   </div>
                 </div>
 
@@ -620,7 +625,8 @@ export default function AdminUsersPage() {
                       <tr>
                         <th className="px-3 py-2 font-medium text-muted-foreground">Ad</th>
                         <th className="px-3 py-2 font-medium text-muted-foreground">FIN</th>
-                        <th className="px-3 py-2 font-medium text-muted-foreground">Netice</th>
+                        <th className="px-3 py-2 font-medium text-muted-foreground">Qrup</th>
+                        <th className="px-3 py-2 font-medium text-muted-foreground">Nəticə</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -628,11 +634,12 @@ export default function AdminUsersPage() {
                         <tr key={i} className="border-b border-border last:border-0">
                           <td className="px-3 py-2 text-foreground">{r.name || "?"}</td>
                           <td className="px-3 py-2 font-mono text-foreground">{r.fin || "?"}</td>
+                          <td className="px-3 py-2 text-foreground">{r.group || "—"}</td>
                           <td className="px-3 py-2">
                             <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${
                               r.status === "Ugurla yaradildi" ? "bg-green-100 text-green-700" : "bg-red-100 text-red-700"
                             }`}>
-                              {r.status}
+                              {r.status === "Ugurla yaradildi" ? "Uğurla yaradıldı" : r.status}
                             </span>
                           </td>
                         </tr>
@@ -646,7 +653,7 @@ export default function AdminUsersPage() {
                     onClick={() => setShowImportModal(false)}
                     className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
                   >
-                    Bagla
+                    Bağla
                   </button>
                 </div>
               </div>
