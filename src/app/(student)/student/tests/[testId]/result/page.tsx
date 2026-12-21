@@ -5,7 +5,6 @@ import { useParams } from "next/navigation";
 import Link from "next/link";
 import { formatDate } from "@/lib/utils";
 import { formatAnswer, parseOptions, resolveSelections } from "@/lib/questions";
-import { formatBand } from "@/lib/ielts";
 
 interface Answer {
   id: string;
@@ -58,7 +57,7 @@ interface Attempt {
   completedAt: string | null;
   score: number | null;
   status: string;
-  summary?: { earnedPoints: number; totalPoints: number; raw40: number };
+  summary?: { earnedPoints: number; totalPoints: number };
   test: {
     id: string;
     title: string;
@@ -136,7 +135,6 @@ export default function TestResultPage() {
   // Counted per question number: "Choose TWO" (21–22) is two numbers.
   const earnedPoints = attempt.summary?.earnedPoints ?? attempt.answers.reduce((sum, a) => sum + (a.points || 0), 0);
   const totalPoints = attempt.summary?.totalPoints ?? attempt.answers.reduce((sum, a) => sum + (a.question.points || 0), 0);
-  const correctCount = earnedPoints;
   const totalCount = totalPoints;
 
   return (
@@ -165,38 +163,18 @@ export default function TestResultPage() {
       {isListeningOrReading && (
         <>
           {/* Score Summary */}
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+          <div className="grid grid-cols-2 gap-4">
             <div className="rounded-lg border border-border bg-card p-6 text-center">
-              <p className="text-sm text-muted-foreground">IELTS Band</p>
+              <p className="text-sm text-muted-foreground">Bal</p>
               <p className="mt-1 text-4xl font-bold text-primary">
-                {formatBand(attempt.score)}
-              </p>
-              {attempt.summary && (
-                <p className="text-xs text-muted-foreground">{attempt.summary.raw40}/40 doğru</p>
-              )}
-            </div>
-            <div className="rounded-lg border border-border bg-card p-6 text-center">
-              <p className="text-sm text-muted-foreground">Toplam bal</p>
-              <p className="mt-1 text-4xl font-bold text-blue-600">
                 {earnedPoints}
               </p>
-              <p className="text-xs text-muted-foreground">
-                {totalPoints} baldan
-              </p>
-            </div>
-            <div className="rounded-lg border border-border bg-card p-6 text-center">
-              <p className="text-sm text-muted-foreground">Doğru cavablar</p>
-              <p className="mt-1 text-4xl font-bold text-green-600">
-                {correctCount}
-              </p>
-              <p className="text-xs text-muted-foreground">
-                {totalCount} sualdan
-              </p>
+              <p className="text-xs text-muted-foreground">{totalPoints} baldan</p>
             </div>
             <div className="rounded-lg border border-border bg-card p-6 text-center">
               <p className="text-sm text-muted-foreground">Yanlış və ya boş</p>
               <p className="mt-1 text-4xl font-bold text-destructive">
-                {totalCount - correctCount}
+                {totalCount - earnedPoints}
               </p>
               <p className="text-xs text-muted-foreground">
                 {totalCount} sualdan

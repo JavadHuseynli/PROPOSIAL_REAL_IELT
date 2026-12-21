@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { parseBand, taskBand, updateWritingAttemptScore } from "@/lib/writing-score";
 
 export async function GET(
   req: NextRequest,
@@ -97,27 +96,15 @@ export async function PUT(
     inlineComments,
   } = body;
 
-  const next = {
-    taskAchievement: taskAchievement != null ? parseBand(taskAchievement) : review.taskAchievement,
-    coherenceCohesion: coherenceCohesion != null ? parseBand(coherenceCohesion) : review.coherenceCohesion,
-    lexicalResource: lexicalResource != null ? parseBand(lexicalResource) : review.lexicalResource,
-    grammaticalRange: grammaticalRange != null ? parseBand(grammaticalRange) : review.grammaticalRange,
-  };
-  if (Object.values(next).some((v) => v == null)) {
-    return NextResponse.json({ error: "Bütün ballar 0–9 arasında olmalıdır (0.5 addımla)" }, { status: 400 });
-  }
-  void overallBand;
-  const band = taskBand(next as { taskAchievement: number; coherenceCohesion: number; lexicalResource: number; grammaticalRange: number });
-
   const updated = await prisma.$transaction(async (tx) => {
     const updatedReview = await tx.writingReview.update({
       where: { id },
       data: {
-        taskAchievement: next.taskAchievement!,
-        coherenceCohesion: next.coherenceCohesion!,
-        lexicalResource: next.lexicalResource!,
-        grammaticalRange: next.grammaticalRange!,
-        overallBand: band,
+        ...(taskAchievement != null && { taskAchievement }),
+        ...(coherenceCohesion != null && { coherenceCohesion }),
+        ...(lexicalResource != null && { lexicalResource }),
+        ...(grammaticalRange != null && { grammaticalRange }),
+        ...(overallBand != null && { overallBand }),
         ...(correctedContent !== undefined && { correctedContent }),
         ...(comments !== undefined && { comments }),
       },
@@ -143,11 +130,19 @@ export async function PUT(
       }
     }
 
-    const submission = await tx.writingSubmission.findUnique({
-      where: { id: updatedReview.submissionId },
-      select: { attemptId: true },
-    });
-    if (submission) await updateWritingAttemptScore(tx, submission.attemptId);
+    // Update attempt score if overallBand changed
+    if (overallBand != null) {
+      const submission = await tx.writingSubmission.findUnique({
+        where: { id: updatedReview.submissionId },
+      });
+
+      if (submission) {
+        await tx.testAttempt.update({
+          where: { id: submission.attemptId },
+          data: { score: overallBand },
+        });
+      }
+    }
 
     return updatedReview;
   });

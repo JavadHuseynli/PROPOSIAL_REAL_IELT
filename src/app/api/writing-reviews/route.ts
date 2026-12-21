@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { parseBand, taskBand, updateWritingAttemptScore } from "@/lib/writing-score";
 
 export async function POST(req: NextRequest) {
   const session = await auth();
@@ -17,7 +16,7 @@ export async function POST(req: NextRequest) {
   const body = await req.json();
   const {
     submissionId,
-    score,         // admin: one IELTS band (0–9) for the task
+    score,         // admin 10-ballıq
     taskAchievement,
     coherenceCohesion,
     lexicalResource,
@@ -32,19 +31,21 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "submissionId is required" }, { status: 400 });
   }
 
-  // IELTS bands 0–9 (step 0.5). Admin may send one band for the task; a teacher sends the four criteria.
-  const criteria = isAdmin && score != null
-    ? { taskAchievement: parseBand(score), coherenceCohesion: parseBand(score), lexicalResource: parseBand(score), grammaticalRange: parseBand(score) }
-    : { taskAchievement: parseBand(taskAchievement), coherenceCohesion: parseBand(coherenceCohesion), lexicalResource: parseBand(lexicalResource), grammaticalRange: parseBand(grammaticalRange) };
-  if (Object.values(criteria).some((v) => v == null)) {
-    return NextResponse.json({ error: "Bütün ballar 0–9 arasında olmalıdır (0.5 addımla)" }, { status: 400 });
+  // Admin sadə 10-ballıq score göndərir
+  if (isAdmin && score == null) {
+    return NextResponse.json({ error: "score is required" }, { status: 400 });
   }
-  const finalTA = criteria.taskAchievement!;
-  const finalCC = criteria.coherenceCohesion!;
-  const finalLR = criteria.lexicalResource!;
-  const finalGR = criteria.grammaticalRange!;
-  const finalScore = taskBand({ taskAchievement: finalTA, coherenceCohesion: finalCC, lexicalResource: finalLR, grammaticalRange: finalGR });
-  void overallBand;
+
+  // Teacher IELTS kriteriyaları göndərir
+  if (!isAdmin && (taskAchievement == null || coherenceCohesion == null || lexicalResource == null || grammaticalRange == null || overallBand == null)) {
+    return NextResponse.json({ error: "submissionId and all band scores are required" }, { status: 400 });
+  }
+
+  const finalScore = isAdmin ? score : overallBand;
+  const finalTA = isAdmin ? score : taskAchievement;
+  const finalCC = isAdmin ? score : coherenceCohesion;
+  const finalLR = isAdmin ? score : lexicalResource;
+  const finalGR = isAdmin ? score : grammaticalRange;
 
   // Verify the submission exists
   const submission = await prisma.writingSubmission.findUnique({
@@ -98,8 +99,14 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // Writing score of the attempt: (Task 1 + 2 × Task 2) / 3; GRADED once every task is reviewed.
-    await updateWritingAttemptScore(tx, submission.attemptId);
+    // Update the TestAttempt status to GRADED and set score
+    await tx.testAttempt.update({
+      where: { id: submission.attemptId },
+      data: {
+        status: "GRADED",
+        score: finalScore,
+      },
+    });
 
     return createdReview;
   });

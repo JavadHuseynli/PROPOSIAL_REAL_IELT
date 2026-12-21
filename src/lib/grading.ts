@@ -1,6 +1,5 @@
 import { prisma } from "@/lib/prisma";
 import { scoreAnswer } from "@/lib/questions";
-import { bandFromRaw, rawOutOf40 } from "@/lib/ielts";
 
 export async function gradeAttempt(attemptId: string) {
   const attempt = await prisma.testAttempt.findUnique({
@@ -33,9 +32,8 @@ export async function gradeAttempt(attemptId: string) {
     });
   }
 
-  // Official IELTS band from the raw score out of 40.
-  const raw40 = rawOutOf40(earnedPoints, totalPoints);
-  const bandScore = bandFromRaw(attempt.test.type, raw40);
+  // The score is the number of marks: every question number is worth 1 (e.g. 25 of 40).
+  const bandScore = earnedPoints;
 
-  return { bandScore, earnedPoints, totalPoints, raw40 };
+  return { bandScore, earnedPoints, totalPoints };
 }

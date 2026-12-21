@@ -144,7 +144,7 @@ export default function StudentDashboard() {
               <p className="mt-2 text-3xl font-bold text-primary">
                 {getAverage(type)}
               </p>
-              <p className="text-xs text-muted-foreground">Ortalama Band</p>
+              <p className="text-xs text-muted-foreground">Ortalama bal</p>
             </div>
           ))}
         </div>
@@ -185,7 +185,7 @@ export default function StudentDashboard() {
                     Status
                   </th>
                   <th className="px-4 py-3 text-left text-sm font-medium text-muted-foreground">
-                    Band
+                    Bal
                   </th>
                 </tr>
               </thead>

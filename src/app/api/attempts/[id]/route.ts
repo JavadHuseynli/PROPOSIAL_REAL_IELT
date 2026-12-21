@@ -3,7 +3,6 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { gradeAttempt } from "@/lib/grading";
 import { getQuestionNumbers } from "@/lib/numbering";
-import { rawOutOf40 } from "@/lib/ielts";
 
 export async function GET(
   req: NextRequest,
@@ -55,7 +54,7 @@ export async function GET(
   }
 
   const numbers = await getQuestionNumbers([attempt.testId]);
-  // Raw score: one mark per question number, counted over the whole test (unanswered ones too).
+  // One mark per question number, counted over the whole test (unanswered ones too).
   const questionPoints = await prisma.question.findMany({ where: { testId: attempt.testId }, select: { points: true } });
   const totalPoints = questionPoints.reduce((s, q) => s + q.points, 0);
   const earnedPoints = attempt.answers.reduce((s, a) => s + (a.points || 0), 0);
@@ -63,7 +62,7 @@ export async function GET(
   return NextResponse.json({
     ...attempt,
     answers: attempt.answers.map((a) => ({ ...a, number: numbers[a.questionId] })),
-    summary: { earnedPoints, totalPoints, raw40: rawOutOf40(earnedPoints, totalPoints) },
+    summary: { earnedPoints, totalPoints },
   });
 }
 

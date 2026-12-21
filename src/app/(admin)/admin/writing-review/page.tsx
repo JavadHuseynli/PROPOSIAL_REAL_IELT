@@ -126,7 +126,7 @@ export default function AdminWritingReviewPage() {
                 <p className="font-medium text-foreground">{sub.attempt.user.name}</p>
                 {sub.review ? (
                   <span className="rounded-full bg-green-100 px-2 py-0.5 text-xs font-bold text-green-700">
-                    Band {sub.review.overallBand.toFixed(1)}
+                    {sub.review.overallBand}/10
                   </span>
                 ) : (
                   <span className="rounded-full bg-yellow-100 px-2 py-0.5 text-xs font-medium text-yellow-700">
@@ -172,12 +172,12 @@ export default function AdminWritingReviewPage() {
               {/* Score input */}
               <div>
                 <label className="mb-1 block text-sm font-medium text-foreground">
-                  IELTS band (0–9)
+                  Bal (0–10)
                 </label>
                 <input
                   type="number"
                   min="0"
-                  max="9"
+                  max="10"
                   step="0.5"
                   value={score}
                   onChange={(e) => setScore(e.target.value)}

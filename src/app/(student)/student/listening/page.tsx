@@ -63,7 +63,7 @@ export default function ListeningPage() {
           <div className="mt-6 space-y-3">
             <div className="flex items-center justify-between rounded-md bg-green-100 px-4 py-3">
               <span className="text-sm font-medium text-green-800">Tamamlanib</span>
-              {score !== null && <span className="text-lg font-bold text-green-800">Band: {score}</span>}
+              {score !== null && <span className="text-lg font-bold text-green-800">Bal: {score}</span>}
             </div>
             <button onClick={() => router.push(`/student/tests/${assignedTest.id}/result`)}
               className="w-full rounded-md border border-border px-4 py-2 text-sm font-medium text-foreground hover:bg-accent">
