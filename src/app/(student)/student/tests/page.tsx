@@ -165,7 +165,7 @@ export default function StudentTestsPage() {
                         </span>
                         {completedAttempt.score !== null && (
                           <span className="text-sm font-bold text-green-800">
-                            Band: {completedAttempt.score}
+                            Bal: {completedAttempt.score}
                           </span>
                         )}
                       </div>

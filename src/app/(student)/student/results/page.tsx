@@ -123,8 +123,8 @@ export default function ResultsPage() {
                     </div>
                     <div className="flex items-center gap-3">
                       {a.score !== null ? (
-                        <span className={`rounded-full px-3 py-1 text-sm font-bold ${a.score >= 5 ? "bg-green-100 text-green-700" : "bg-red-100 text-red-700"}`}>
-                          Band {a.score}
+                        <span className="rounded-full bg-primary/10 px-3 py-1 text-sm font-bold text-primary">
+                          Bal: {a.score}
                         </span>
                       ) : a.status === "COMPLETED" ? (
                         <span className="rounded-full bg-yellow-100 px-3 py-1 text-xs font-medium text-yellow-700">

@@ -54,10 +54,15 @@ export async function GET(
   }
 
   const numbers = await getQuestionNumbers([attempt.testId]);
+  // One mark per question number, counted over the whole test (unanswered ones too).
+  const questionPoints = await prisma.question.findMany({ where: { testId: attempt.testId }, select: { points: true } });
+  const totalPoints = questionPoints.reduce((s, q) => s + q.points, 0);
+  const earnedPoints = attempt.answers.reduce((s, a) => s + (a.points || 0), 0);
 
   return NextResponse.json({
     ...attempt,
     answers: attempt.answers.map((a) => ({ ...a, number: numbers[a.questionId] })),
+    summary: { earnedPoints, totalPoints },
   });
 }
 

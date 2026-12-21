@@ -63,7 +63,7 @@ export default function WritingPage() {
             <div className="flex items-center justify-between rounded-md bg-green-100 px-4 py-3">
               <span className="text-sm font-medium text-green-800">Tamamlanib</span>
               {score !== null ? (
-                <span className="text-lg font-bold text-green-800">Band: {score}</span>
+                <span className="text-lg font-bold text-green-800">Bal: {score}</span>
               ) : (
                 <span className="text-sm text-amber-700">Qiymetlendirme gozlenilir</span>
               )}
