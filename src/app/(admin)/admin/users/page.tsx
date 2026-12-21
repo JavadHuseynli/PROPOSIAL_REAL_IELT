@@ -137,8 +137,8 @@ export default function AdminUsersPage() {
           }),
         });
         if (!res.ok) {
-          const data = await res.json();
-          throw new Error(data.error || "Yeniləmə uğursuz oldu");
+          const data = await res.json().catch(() => ({}));
+          throw new Error(data.error || `Yeniləmə uğursuz oldu (HTTP ${res.status})`);
         }
       } else {
         // For students: password defaults to FIN code
@@ -161,8 +161,8 @@ export default function AdminUsersPage() {
           }),
         });
         if (!res.ok) {
-          const data = await res.json();
-          throw new Error(data.error || "Yaratma uğursuz oldu");
+          const data = await res.json().catch(() => ({}));
+          throw new Error(data.error || `Yaratma uğursuz oldu (HTTP ${res.status})`);
         }
       }
 
@@ -421,7 +421,9 @@ export default function AdminUsersPage() {
                     Email <span className="text-xs text-muted-foreground">(istəyə bağlı)</span>
                   </label>
                   <input
-                    type="email"
+                    type="text"
+                    inputMode="email"
+                    autoComplete="off"
                     value={form.email}
                     onChange={(e) => setForm({ ...form, email: e.target.value })}
                     className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
