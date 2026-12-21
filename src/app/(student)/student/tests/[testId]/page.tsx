@@ -88,6 +88,16 @@ export default function TestTakingPage() {
     }
   );
   const [currentQuestion, setCurrentQuestion] = useState(0);
+  // Reading shows one passage at a time, as in the computer-based IELTS.
+  const [readingPart, setReadingPart] = useState<number | null>(null);
+
+  // Exam mode: the app menu is hidden while a test is open (see globals.css).
+  useEffect(() => {
+    document.body.dataset.examMode = "1";
+    return () => {
+      delete document.body.dataset.examMode;
+    };
+  }, []);
   const [timeLeft, setTimeLeft] = useState<number | null>(() => {
     if (typeof window === "undefined") return null;
     try {
@@ -466,18 +476,27 @@ export default function TestTakingPage() {
                   return { partNum, items };
                 });
   })();
-  const scrollToQuestion = (id: string) => {
-    const el = document.getElementById(`q-${id}`);
-    if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
-  };
   const isReading = test.type === "READING";
+  const readingParts = navParts.map((p) => p.partNum);
+  const activePart = readingPart ?? readingParts[0] ?? 1;
+  const scrollToQuestion = (id: string) => {
+    const go = () => {
+      const el = document.getElementById(`q-${id}`);
+      if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
+    };
+    const part = questions.find((q) => q.id === id)?.section || 1;
+    if (isReading && part !== activePart) {
+      setReadingPart(part);
+      setTimeout(go, 50); // wait for the passage of that part to render
+    } else go();
+  };
 
   return (
     <div className={isReading ? "pb-28" : "flex gap-6"}>
       {attempt && <ProctorGuard attemptId={attempt.id} enabled={true} />}
       {isReading && (
         /* Reading: question numbers, timers and submit in a bar along the bottom, as in the computer-based IELTS */
-        <div className="fixed bottom-0 left-64 right-0 z-30 border-t border-border bg-card/95 px-4 py-2 shadow-[0_-2px_8px_rgba(0,0,0,0.06)] backdrop-blur">
+        <div className="fixed bottom-0 left-0 right-0 z-30 border-t border-border bg-card/95 px-4 py-2 shadow-[0_-2px_8px_rgba(0,0,0,0.06)] backdrop-blur">
           <div className="flex items-center gap-4">
             <div className="shrink-0 text-center">
               {timeLeft !== null && (
@@ -493,8 +512,20 @@ export default function TestTakingPage() {
             </div>
             <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-1 py-0.5">
               {navParts.map(({ partNum, items }) => (
-                <div key={partNum} className="flex flex-wrap items-center gap-0.5">
-                  <span className="mr-1 text-[11px] font-bold text-purple-600">Part {partNum}</span>
+                <div
+                  key={partNum}
+                  className={`flex flex-wrap items-center gap-0.5 rounded-md px-1.5 py-0.5 ${
+                    partNum === activePart ? "bg-purple-50 ring-1 ring-purple-300" : ""
+                  }`}
+                >
+                  <button
+                    onClick={() => setReadingPart(partNum)}
+                    className={`mr-1 rounded px-1 text-[11px] font-bold ${
+                      partNum === activePart ? "text-purple-700" : "text-purple-500 hover:underline"
+                    }`}
+                  >
+                    Part {partNum}
+                  </button>
                   {items.map((item, idx) => (
                     <button
                       key={`${item.id}-${item.num}-${idx}`}
@@ -735,7 +766,7 @@ export default function TestTakingPage() {
 
           return (
             <div className="space-y-8">
-              {sortedSections.map(([secNum, secQuestions]) => {
+              {sortedSections.filter(([secNum]) => secNum === activePart).map(([secNum, secQuestions]) => {
                 // Find passage text - from first question's passageText or test description for section 1
                 const firstQ = secQuestions[0];
                 const passageText = firstQ?.passageText || (secNum === 1 ? test.description : null);

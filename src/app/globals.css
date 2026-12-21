@@ -22,3 +22,17 @@
   --radius-md: 0.375rem;
   --radius-lg: 0.5rem;
 }
+
+/* Exam mode: hide the app menu while a test is open. The menu stays mounted
+   (it runs the exam deadline and auto-submit), and its dialogs still show. */
+body[data-exam-mode] aside.fixed {
+  visibility: hidden;
+  pointer-events: none;
+}
+body[data-exam-mode] aside.fixed .fixed {
+  visibility: visible;
+  pointer-events: auto;
+}
+body[data-exam-mode] main.ml-64 {
+  margin-left: 0;
+}
