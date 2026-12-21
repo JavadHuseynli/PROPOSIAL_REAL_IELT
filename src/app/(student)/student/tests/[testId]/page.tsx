@@ -425,9 +425,112 @@ export default function TestTakingPage() {
   // Exam numbers per question; a "choose TWO" question covers two numbers (e.g. 21–22).
   const numbering = buildNumbering(questions);
 
+  // Question numbers per part for the navigation (side panel, or bottom bar in Reading).
+  const navParts = (() => {
+                const realQs = questions.filter(q => q.points > 0);
+                const parts = new Map<number, typeof realQs>();
+                for (const q of realQs) {
+                  const sec = q.section || 1;
+                  if (!parts.has(sec)) parts.set(sec, []);
+                  parts.get(sec)!.push(q);
+                }
+                return Array.from(parts.entries()).sort((a, b) => a[0] - b[0]).map(([partNum, partQs]) => {
+                  // Expand NOTE_COMPLETION into individual blank numbers
+                  const items: { id: string; num: number; answered: boolean }[] = [];
+                  for (const q of partQs) {
+                    if (q.questionType === "NOTE_COMPLETION") {
+                      const blanks = q.questionText.match(/\{\{(\d+)\}\}/g) || [];
+                      if (blanks.length > 0) {
+                        let userAnswers: Record<string, string> = {};
+                        try { userAnswers = answers[q.id] ? JSON.parse(answers[q.id]) : {}; } catch {}
+                        for (const b of blanks) {
+                          const num = parseInt(b.replace(/[{}]/g, ""));
+                          items.push({ id: q.id, num, answered: !!userAnswers[String(num)]?.trim() });
+                        }
+                      } else {
+                        // Fallback: no {{number}} blanks found, show by sequential number
+                        items.push({ id: q.id, num: numbering[q.id].start, answered: !!answers[q.id] });
+                      }
+                    } else {
+                      const { start, end } = numbering[q.id];
+                      const chosen =
+                        end > start
+                          ? resolveSelections(answers[q.id] || "", parseOptions(q.options)).indexes.length
+                          : answers[q.id] ? 1 : 0;
+                      for (let num = start; num <= end; num++) {
+                        items.push({ id: q.id, num, answered: num - start < chosen });
+                      }
+                    }
+                  }
+                  items.sort((a, b) => a.num - b.num);
+                  return { partNum, items };
+                });
+  })();
+  const scrollToQuestion = (id: string) => {
+    const el = document.getElementById(`q-${id}`);
+    if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
+  };
+  const isReading = test.type === "READING";
+
   return (
-    <div className="flex gap-6">
+    <div className={isReading ? "pb-28" : "flex gap-6"}>
       {attempt && <ProctorGuard attemptId={attempt.id} enabled={true} />}
+      {isReading && (
+        /* Reading: question numbers, timers and submit in a bar along the bottom, as in the computer-based IELTS */
+        <div className="fixed bottom-0 left-64 right-0 z-30 border-t border-border bg-card/95 px-4 py-2 shadow-[0_-2px_8px_rgba(0,0,0,0.06)] backdrop-blur">
+          <div className="flex items-center gap-4">
+            <div className="shrink-0 text-center">
+              {timeLeft !== null && (
+                <p className={`text-lg font-bold leading-tight ${timeLeft < 300 ? "text-destructive" : "text-foreground"}`}>
+                  {formatTime(timeLeft)}
+                </p>
+              )}
+              {examTimeLeft && (
+                <p className={`text-[10px] ${examTimeLeft === "Vaxt bitdi!" ? "text-destructive" : "text-orange-700"}`}>
+                  İmtahan: {examTimeLeft}
+                </p>
+              )}
+            </div>
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-1 py-0.5">
+              {navParts.map(({ partNum, items }) => (
+                <div key={partNum} className="flex flex-wrap items-center gap-0.5">
+                  <span className="mr-1 text-[11px] font-bold text-purple-600">Part {partNum}</span>
+                  {items.map((item, idx) => (
+                    <button
+                      key={`${item.id}-${item.num}-${idx}`}
+                      onClick={() => scrollToQuestion(item.id)}
+                      title={item.answered ? "Cavablanıb" : "Cavablanmayıb"}
+                      className={`flex h-6 min-w-6 items-center justify-center rounded px-0.5 text-[10px] font-medium transition-colors ${
+                        item.answered
+                          ? "bg-green-100 text-green-700"
+                          : "bg-muted text-muted-foreground hover:bg-accent"
+                      }`}
+                    >
+                      {item.num}
+                    </button>
+                  ))}
+                </div>
+              ))}
+            </div>
+            <div className="flex shrink-0 items-center gap-3">
+              <span
+                title={unsynced === 0 ? "Bütün cavablar serverdə saxlanıb." : `${unsynced} cavab bu kompüterdə saxlanıb`}
+                className={`text-[11px] font-semibold ${online ? "text-green-700" : "text-amber-700"}`}
+              >
+                {online ? "● Onlayn" : "● İnternet yoxdur"}
+                {unsynced > 0 && ` · ${unsynced} cavab bu kompüterdə saxlanıb`}
+              </span>
+              <button
+                onClick={handleSubmit}
+                disabled={submitting}
+                className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50"
+              >
+                {submitting ? "Göndərilir..." : "Testi Bitir"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {submitPending && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <div className="w-full max-w-md rounded-lg bg-card p-6 text-center shadow-xl">
@@ -442,8 +545,8 @@ export default function TestTakingPage() {
           </div>
         </div>
       )}
-      {/* Sidebar - Question Navigation */}
-      <div className="w-48 shrink-0">
+      {/* Sidebar - Question Navigation (Reading uses the bottom bar instead) */}
+      <div className={isReading ? "hidden" : "w-48 shrink-0"}>
         <div className="sticky top-6 space-y-4">
           {/* Exam deadline timer */}
           {examTimeLeft && (
@@ -481,55 +584,14 @@ export default function TestTakingPage() {
           {test.type !== "WRITING" && questions.filter(q => q.points > 0).length > 0 && (
             <div className="rounded-lg border border-border bg-card p-4">
               <p className="mb-2 text-xs font-medium text-muted-foreground">Suallar</p>
-              {(() => {
-                const realQs = questions.filter(q => q.points > 0);
-                const parts = new Map<number, typeof realQs>();
-                for (const q of realQs) {
-                  const sec = q.section || 1;
-                  if (!parts.has(sec)) parts.set(sec, []);
-                  parts.get(sec)!.push(q);
-                }
-                return Array.from(parts.entries()).sort((a, b) => a[0] - b[0]).map(([partNum, partQs]) => {
-                  // Expand NOTE_COMPLETION into individual blank numbers
-                  const items: { id: string; num: number; answered: boolean }[] = [];
-                  for (const q of partQs) {
-                    if (q.questionType === "NOTE_COMPLETION") {
-                      const blanks = q.questionText.match(/\{\{(\d+)\}\}/g) || [];
-                      if (blanks.length > 0) {
-                        let userAnswers: Record<string, string> = {};
-                        try { userAnswers = answers[q.id] ? JSON.parse(answers[q.id]) : {}; } catch {}
-                        for (const b of blanks) {
-                          const num = parseInt(b.replace(/[{}]/g, ""));
-                          items.push({ id: q.id, num, answered: !!userAnswers[String(num)]?.trim() });
-                        }
-                      } else {
-                        // Fallback: no {{number}} blanks found, show by sequential number
-                        items.push({ id: q.id, num: numbering[q.id].start, answered: !!answers[q.id] });
-                      }
-                    } else {
-                      const { start, end } = numbering[q.id];
-                      const chosen =
-                        end > start
-                          ? resolveSelections(answers[q.id] || "", parseOptions(q.options)).indexes.length
-                          : answers[q.id] ? 1 : 0;
-                      for (let num = start; num <= end; num++) {
-                        items.push({ id: q.id, num, answered: num - start < chosen });
-                      }
-                    }
-                  }
-                  items.sort((a, b) => a.num - b.num);
-
-                  return (
+              {navParts.map(({ partNum, items }) => (
                     <div key={partNum} className="mb-2">
                       <p className="mb-1 text-[10px] font-bold text-purple-600">Part {partNum}</p>
                       <div className="grid grid-cols-5 gap-1">
                         {items.map((item, idx) => (
                           <button
                             key={`${item.id}-${item.num}-${idx}`}
-                            onClick={() => {
-                              const el = document.getElementById(`q-${item.id}`);
-                              if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
-                            }}
+                            onClick={() => scrollToQuestion(item.id)}
                             className={`flex h-7 w-7 items-center justify-center rounded text-[10px] font-medium transition-colors ${
                               item.answered
                                 ? "bg-green-100 text-green-700"
@@ -541,9 +603,7 @@ export default function TestTakingPage() {
                         ))}
                       </div>
                     </div>
-                  );
-                });
-              })()}
+              ))}
             </div>
           )}
 
@@ -690,7 +750,7 @@ export default function TestTakingPage() {
 
                     <div className="grid grid-cols-1 gap-0 lg:grid-cols-2">
                       {/* Passage text - left */}
-                      <div className="border-r border-border p-6 lg:max-h-[600px] lg:overflow-y-auto">
+                      <div className="border-r border-border p-6 lg:max-h-[calc(100vh-14rem)] lg:overflow-y-auto">
                         <h4 className="mb-3 text-lg font-bold text-foreground">{passageTitle}</h4>
                         <div className="prose max-w-none text-sm leading-relaxed text-foreground whitespace-pre-wrap">
                           {passageText || "Metn movcud deyil."}
@@ -698,7 +758,7 @@ export default function TestTakingPage() {
                       </div>
 
                       {/* Questions - right */}
-                      <div className="p-6 lg:max-h-[600px] lg:overflow-y-auto">
+                      <div className="p-6 lg:max-h-[calc(100vh-14rem)] lg:overflow-y-auto">
                         <h4 className="mb-4 text-sm font-semibold text-muted-foreground">
                           {(() => {
                             const realSec = secQuestions.filter(q => q.points > 0);

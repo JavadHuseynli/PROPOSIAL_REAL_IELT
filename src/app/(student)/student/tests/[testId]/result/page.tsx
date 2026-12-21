@@ -4,7 +4,8 @@ import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import { formatDate } from "@/lib/utils";
-import { formatAnswer } from "@/lib/questions";
+import { formatAnswer, parseOptions, resolveSelections } from "@/lib/questions";
+import { formatBand } from "@/lib/ielts";
 
 interface Answer {
   id: string;
@@ -57,6 +58,7 @@ interface Attempt {
   completedAt: string | null;
   score: number | null;
   status: string;
+  summary?: { earnedPoints: number; totalPoints: number; raw40: number };
   test: {
     id: string;
     title: string;
@@ -131,13 +133,11 @@ export default function TestResultPage() {
   const isListeningOrReading =
     attempt.test.type === "LISTENING" || attempt.test.type === "READING";
 
-  const correctCount = attempt.answers.filter((a) => a.isCorrect).length;
-  const totalCount = attempt.answers.length;
-  const earnedPoints = attempt.answers.reduce((sum, a) => sum + (a.points || 0), 0);
-  const totalPoints = attempt.answers.reduce(
-    (sum, a) => sum + (a.question.points || 0),
-    0
-  );
+  // Counted per question number: "Choose TWO" (21–22) is two numbers.
+  const earnedPoints = attempt.summary?.earnedPoints ?? attempt.answers.reduce((sum, a) => sum + (a.points || 0), 0);
+  const totalPoints = attempt.summary?.totalPoints ?? attempt.answers.reduce((sum, a) => sum + (a.question.points || 0), 0);
+  const correctCount = earnedPoints;
+  const totalCount = totalPoints;
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
@@ -167,13 +167,16 @@ export default function TestResultPage() {
           {/* Score Summary */}
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
             <div className="rounded-lg border border-border bg-card p-6 text-center">
-              <p className="text-sm text-muted-foreground">Band Score</p>
+              <p className="text-sm text-muted-foreground">IELTS Band</p>
               <p className="mt-1 text-4xl font-bold text-primary">
-                {attempt.score !== null ? attempt.score : "-"}
+                {formatBand(attempt.score)}
               </p>
+              {attempt.summary && (
+                <p className="text-xs text-muted-foreground">{attempt.summary.raw40}/40 doğru</p>
+              )}
             </div>
             <div className="rounded-lg border border-border bg-card p-6 text-center">
-              <p className="text-sm text-muted-foreground">Toplam Bal</p>
+              <p className="text-sm text-muted-foreground">Toplam bal</p>
               <p className="mt-1 text-4xl font-bold text-blue-600">
                 {earnedPoints}
               </p>
@@ -191,7 +194,7 @@ export default function TestResultPage() {
               </p>
             </div>
             <div className="rounded-lg border border-border bg-card p-6 text-center">
-              <p className="text-sm text-muted-foreground">Yanlış cavablar</p>
+              <p className="text-sm text-muted-foreground">Yanlış və ya boş</p>
               <p className="mt-1 text-4xl font-bold text-destructive">
                 {totalCount - correctCount}
               </p>
@@ -211,18 +214,27 @@ export default function TestResultPage() {
             <div className="divide-y divide-border">
               {attempt.answers
                 .sort((a, b) => a.question.order - b.question.order)
-                .map((ans, idx) => (
+                .map((ans, idx) => {
+                  const partial = !ans.isCorrect && ans.points > 0;
+                  const multi = ans.question.points > 1;
+                  // Letters of a "Choose TWO/THREE" answer, each marked right or wrong.
+                  const options = multi ? parseOptions(ans.question.options) : [];
+                  const keyIdx = multi ? resolveSelections(ans.question.correctAnswer, options).indexes : [];
+                  const userIdx = multi ? resolveSelections(ans.userAnswer || "", options).indexes : [];
+                  return (
                   <div
                     key={ans.id}
                     className={`flex items-start gap-4 p-4 ${
-                      ans.isCorrect ? "bg-green-50" : "bg-red-50"
+                      ans.isCorrect ? "bg-green-50" : partial ? "bg-amber-50" : "bg-red-50"
                     }`}
                   >
                     <div
                       className={`flex h-7 min-w-7 shrink-0 items-center justify-center rounded-full px-1 text-xs font-bold ${
                         ans.isCorrect
                           ? "bg-green-100 text-green-700"
-                          : "bg-red-100 text-red-700"
+                          : partial
+                            ? "bg-amber-100 text-amber-800"
+                            : "bg-red-100 text-red-700"
                       }`}
                     >
                       {ans.number || idx + 1}
@@ -236,6 +248,14 @@ export default function TestResultPage() {
                           <span className="text-muted-foreground">
                             Sizin cavab:{" "}
                           </span>
+                          {multi && userIdx.length > 0 ? (
+                            userIdx.map((i, k) => (
+                              <span key={i} className={`font-medium ${keyIdx.includes(i) ? "text-green-700" : "text-red-700"}`}>
+                                {k > 0 && "; "}
+                                {options[i].label}. {options[i].value} {keyIdx.includes(i) ? "✓" : "✗"}
+                              </span>
+                            ))
+                          ) : (
                           <span
                             className={
                               ans.isCorrect
@@ -245,6 +265,7 @@ export default function TestResultPage() {
                           >
                             {formatAnswer(ans.question, ans.userAnswer) || "(cavab verilməyib)"}
                           </span>
+                          )}
                         </span>
                         {!ans.isCorrect && (
                           <span>
@@ -256,10 +277,16 @@ export default function TestResultPage() {
                             </span>
                           </span>
                         )}
+                        {multi && (
+                          <span className="font-medium text-foreground">
+                            {ans.points}/{ans.question.points} bal
+                          </span>
+                        )}
                       </div>
                     </div>
                   </div>
-                ))}
+                  );
+                })}
             </div>
           </div>
         </>

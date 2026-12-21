@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { overallBand } from "@/lib/ielts";
 
 export async function GET() {
   const session = await auth();
@@ -52,11 +53,9 @@ export async function GET() {
       };
     });
 
+    // IELTS overall band: mean of the module bands, rounded to the nearest half band.
     for (const s of students) {
-      const scores = [s.listening?.score, s.reading?.score, s.writing?.score].filter((x): x is number => x !== null && x !== undefined);
-      if (scores.length > 0) {
-        s.overall = scores.reduce((a, b) => a + b, 0);
-      }
+      s.overall = overallBand([s.listening?.score, s.reading?.score, s.writing?.score]);
     }
 
     const allScores = students.map((s) => s.overall).filter((x): x is number => x !== null);

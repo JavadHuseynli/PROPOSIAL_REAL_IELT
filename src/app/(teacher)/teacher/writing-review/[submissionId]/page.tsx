@@ -69,14 +69,14 @@ export default function WritingReviewDetailPage() {
   const [submitting, setSubmitting] = useState(false);
   const [success, setSuccess] = useState("");
 
-  // Band scores (0.5 - 10)
+  // IELTS band scores (0 - 9)
   const [taskAchievement, setTaskAchievement] = useState(5);
   const [coherenceCohesion, setCoherenceCohesion] = useState(5);
   const [lexicalResource, setLexicalResource] = useState(5);
   const [grammaticalRange, setGrammaticalRange] = useState(5);
 
-  const SCORE_MIN = 0.5;
-  const SCORE_MAX = 10;
+  const SCORE_MIN = 0;
+  const SCORE_MAX = 9;
 
   // Review fields
   const [correctedContent, setCorrectedContent] = useState("");

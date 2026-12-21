@@ -1,5 +1,6 @@
 "use client";
 
+import { formatBand } from "@/lib/ielts";
 import { useEffect, useState, useRef } from "react";
 
 interface StudentResult {
@@ -212,23 +213,23 @@ export default function ReportsPage() {
                         <td className="px-4 py-3 font-mono text-foreground">{s.fin || "-"}</td>
                         <td className="px-4 py-3 text-center">
                           <span className={`font-bold ${s.listening?.score != null ? ((s.listening.score) >= 5 ? "text-green-700" : "text-red-600") : "text-muted-foreground"}`}>
-                            {s.listening?.score ?? "-"}
+                            {formatBand(s.listening?.score)}
                           </span>
                         </td>
                         <td className="px-4 py-3 text-center">
                           <span className={`font-bold ${s.reading?.score != null ? ((s.reading.score) >= 5 ? "text-green-700" : "text-red-600") : "text-muted-foreground"}`}>
-                            {s.reading?.score ?? "-"}
+                            {formatBand(s.reading?.score)}
                           </span>
                         </td>
                         <td className="px-4 py-3 text-center">
                           <span className={`font-bold ${s.writing?.score != null ? ((s.writing.score) >= 5 ? "text-green-700" : "text-red-600") : "text-muted-foreground"}`}>
-                            {s.writing?.score ?? "-"}
+                            {formatBand(s.writing?.score)}
                           </span>
                         </td>
                         <td className="px-4 py-3 text-center">
                           {s.overall !== null ? (
-                            <span className={`rounded-full px-2 py-0.5 text-xs font-bold ${s.overall >= 15 ? "bg-green-100 text-green-700" : "bg-red-100 text-red-700"}`}>
-                              {s.overall}/30
+                            <span className={`rounded-full px-2 py-0.5 text-xs font-bold ${s.overall >= 5 ? "bg-green-100 text-green-700" : "bg-red-100 text-red-700"}`}>
+                              {formatBand(s.overall)}
                             </span>
                           ) : <span className="text-muted-foreground">-</span>}
                         </td>
@@ -278,10 +279,10 @@ export default function ReportsPage() {
                     <td>{i + 1}</td>
                     <td className="left">{s.name}</td>
                     <td>{s.fin || "-"}</td>
-                    <td>{s.listening?.score ?? "-"}</td>
-                    <td>{s.reading?.score ?? "-"}</td>
-                    <td>{s.writing?.score ?? "-"}</td>
-                    <td><strong>{s.overall != null ? `${s.overall}/30` : "-"}</strong></td>
+                    <td>{formatBand(s.listening?.score)}</td>
+                    <td>{formatBand(s.reading?.score)}</td>
+                    <td>{formatBand(s.writing?.score)}</td>
+                    <td><strong>{s.overall != null ? `${formatBand(s.overall)}` : "-"}</strong></td>
                   </tr>
                 ))}
               </tbody>
