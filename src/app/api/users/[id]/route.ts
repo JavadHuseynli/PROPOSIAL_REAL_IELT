@@ -48,12 +48,41 @@ export async function PUT(
   }
 
   const { id } = await params;
-  const body = await req.json();
-  const { email, name, role, groupId, fin, password, teacherGroupIds } = body;
+  const body = await req.json().catch(() => null);
+  if (!body || typeof body !== "object") {
+    return NextResponse.json({ error: "Məlumat düzgün göndərilmədi" }, { status: 400 });
+  }
+  const { role, groupId, password, teacherGroupIds } = body;
 
   const existing = await prisma.user.findUnique({ where: { id } });
   if (!existing) {
-    return NextResponse.json({ error: "User not found" }, { status: 404 });
+    return NextResponse.json({ error: "İstifadəçi tapılmadı" }, { status: 404 });
+  }
+
+  const name = typeof body.name === "string" ? body.name.replace(/\s+/g, " ").trim() : undefined;
+  // An empty e-mail keeps the current one (e-mail is required and unique).
+  const email = typeof body.email === "string" && body.email.trim() ? body.email.trim() : undefined;
+  const fin = body.fin === undefined ? undefined : (typeof body.fin === "string" && body.fin.trim() ? body.fin.replace(/\s/g, "") : null);
+
+  if (name !== undefined && !name) {
+    return NextResponse.json({ error: "Ad boş ola bilməz" }, { status: 400 });
+  }
+  if (role !== undefined && !["ADMIN", "TEACHER", "STUDENT", "DEAN"].includes(role)) {
+    return NextResponse.json({ error: "Rol düzgün deyil" }, { status: 400 });
+  }
+  const finalRole = role ?? existing.role;
+  if (finalRole === "STUDENT" && fin === null) {
+    return NextResponse.json({ error: "Tələbə üçün FIN tələb olunur (giriş FIN ilə olur)" }, { status: 400 });
+  }
+
+  // Clear messages instead of a database error when the FIN or e-mail belongs to someone else.
+  if (fin) {
+    const other = await prisma.user.findFirst({ where: { fin: { equals: fin, mode: "insensitive" }, NOT: { id } }, select: { name: true } });
+    if (other) return NextResponse.json({ error: `Bu FIN artıq başqa istifadəçidədir: ${other.name}` }, { status: 409 });
+  }
+  if (email) {
+    const other = await prisma.user.findFirst({ where: { email: { equals: email, mode: "insensitive" }, NOT: { id } }, select: { name: true } });
+    if (other) return NextResponse.json({ error: `Bu e-poçt artıq başqa istifadəçidədir: ${other.name}` }, { status: 409 });
   }
 
   const hashedPassword =
@@ -61,26 +90,36 @@ export async function PUT(
       ? await bcrypt.hash(password, 10)
       : undefined;
 
-  const user = await prisma.user.update({
-    where: { id },
-    data: {
-      ...(email !== undefined && { email }),
-      ...(name !== undefined && { name }),
-      ...(role !== undefined && { role }),
-      ...(groupId !== undefined && { groupId }),
-      ...(fin !== undefined && { fin: fin || null }),
-      ...(hashedPassword && { password: hashedPassword }),
-    },
-    select: {
-      id: true,
-      email: true,
-      name: true,
-      fin: true,
-      role: true,
-      groupId: true,
-      createdAt: true,
-    },
-  });
+  let user;
+  try {
+    user = await prisma.user.update({
+      where: { id },
+      data: {
+        ...(email !== undefined && { email }),
+        ...(name !== undefined && { name }),
+        ...(role !== undefined && { role }),
+        // Only students belong to a group.
+        ...(finalRole !== "STUDENT" ? { groupId: null } : groupId !== undefined && { groupId: groupId || null }),
+        ...(fin !== undefined && { fin }),
+        ...(hashedPassword && { password: hashedPassword }),
+      },
+      select: {
+        id: true,
+        email: true,
+        name: true,
+        fin: true,
+        role: true,
+        groupId: true,
+        createdAt: true,
+      },
+    });
+  } catch (err) {
+    console.error("User update failed:", err);
+    return NextResponse.json(
+      { error: "Yadda saxlanmadı: " + (err instanceof Error ? err.message.split("\n").pop() : "naməlum xəta") },
+      { status: 500 }
+    );
+  }
 
   // For teachers: update which groups they teach
   if (Array.isArray(teacherGroupIds)) {

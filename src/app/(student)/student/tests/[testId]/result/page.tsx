@@ -4,16 +4,19 @@ import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import { formatDate } from "@/lib/utils";
+import { formatAnswer } from "@/lib/questions";
 
 interface Answer {
   id: string;
   userAnswer: string;
   isCorrect: boolean;
   points: number;
+  number?: string;
   question: {
     id: string;
     questionText: string;
     questionType: string;
+    options: unknown;
     correctAnswer: string;
     order: number;
     points: number;
@@ -216,13 +219,13 @@ export default function TestResultPage() {
                     }`}
                   >
                     <div
-                      className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
+                      className={`flex h-7 min-w-7 shrink-0 items-center justify-center rounded-full px-1 text-xs font-bold ${
                         ans.isCorrect
                           ? "bg-green-100 text-green-700"
                           : "bg-red-100 text-red-700"
                       }`}
                     >
-                      {idx + 1}
+                      {ans.number || idx + 1}
                     </div>
                     <div className="flex-1">
                       <p className="text-sm text-foreground">
@@ -240,7 +243,7 @@ export default function TestResultPage() {
                                 : "font-medium text-red-700"
                             }
                           >
-                            {ans.userAnswer || "(cavab verilməyib)"}
+                            {formatAnswer(ans.question, ans.userAnswer) || "(cavab verilməyib)"}
                           </span>
                         </span>
                         {!ans.isCorrect && (
@@ -249,7 +252,7 @@ export default function TestResultPage() {
                               Doğru cavab:{" "}
                             </span>
                             <span className="font-medium text-green-700">
-                              {ans.question.correctAnswer}
+                              {formatAnswer(ans.question, ans.question.correctAnswer)}
                             </span>
                           </span>
                         )}

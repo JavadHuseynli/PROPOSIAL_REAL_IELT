@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { gradeAttempt } from "@/lib/grading";
+import { getQuestionNumbers } from "@/lib/numbering";
 
 export async function GET(
   req: NextRequest,
@@ -52,7 +53,12 @@ export async function GET(
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  return NextResponse.json(attempt);
+  const numbers = await getQuestionNumbers([attempt.testId]);
+
+  return NextResponse.json({
+    ...attempt,
+    answers: attempt.answers.map((a) => ({ ...a, number: numbers[a.questionId] })),
+  });
 }
 
 export async function PUT(
@@ -88,10 +94,25 @@ export async function PUT(
   const body = await req.json();
   const { answers, status } = body;
 
+  // A finished attempt is final. Repeating "complete" (e.g. a retry after a lost connection)
+  // returns the stored result instead of grading again; new answers are refused.
+  if (attempt.status !== "IN_PROGRESS") {
+    if (status === "COMPLETED" && !(Array.isArray(answers) && answers.length > 0)) {
+      const done = await prisma.testAttempt.findUnique({
+        where: { id },
+        include: { test: { select: { id: true, title: true, type: true } } },
+      });
+      return NextResponse.json(done);
+    }
+    return NextResponse.json({ error: "Imtahan artiq tamamlanib, cavablar qebul edilmir" }, { status: 409 });
+  }
+
   // Save answers if provided
   if (answers && Array.isArray(answers)) {
     for (const answer of answers) {
       const { questionId, userAnswer } = answer;
+      if (typeof questionId !== "string" || typeof userAnswer !== "string") continue;
+      if (!attempt.test.questions.some((q) => q.id === questionId)) continue;
 
       const existingAnswer = await prisma.answer.findFirst({
         where: { attemptId: id, questionId },

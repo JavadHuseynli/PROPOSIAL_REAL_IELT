@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { getQuestionNumbers } from "@/lib/numbering";
 
 export async function GET() {
   const session = await auth();
@@ -33,6 +34,7 @@ export async function GET() {
               id: true,
               questionText: true,
               questionType: true,
+              options: true,
               correctAnswer: true,
               order: true,
               points: true,
@@ -44,5 +46,12 @@ export async function GET() {
     orderBy: { startedAt: "desc" },
   });
 
-  return NextResponse.json(attempts);
+  const numbers = await getQuestionNumbers([...new Set(attempts.map((a) => a.testId))]);
+
+  return NextResponse.json(
+    attempts.map((attempt) => ({
+      ...attempt,
+      answers: attempt.answers.map((a) => ({ ...a, number: numbers[a.questionId] })),
+    }))
+  );
 }

@@ -109,17 +109,27 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  const submission = await prisma.writingSubmission.create({
-    data: {
-      attemptId,
-      writingTaskId,
-      content,
-      wordCount: wordCount || 0,
-    },
-    include: {
-      writingTask: true,
-    },
-  });
+  if (attempt.status !== "IN_PROGRESS") {
+    return NextResponse.json({ error: "Imtahan artiq tamamlanib" }, { status: 409 });
+  }
 
-  return NextResponse.json(submission, { status: 201 });
+  const task = await prisma.writingTask.findFirst({
+    where: { id: writingTaskId, testId: attempt.testId },
+    select: { id: true },
+  });
+  if (!task) {
+    return NextResponse.json({ error: "Writing task not found" }, { status: 404 });
+  }
+
+  // One submission per task: a repeated upload (offline retry) replaces the text.
+  const existing = await prisma.writingSubmission.findFirst({
+    where: { attemptId, writingTaskId },
+    select: { id: true },
+  });
+  const data = { content, wordCount: wordCount || 0 };
+  const submission = existing
+    ? await prisma.writingSubmission.update({ where: { id: existing.id }, data, include: { writingTask: true } })
+    : await prisma.writingSubmission.create({ data: { attemptId, writingTaskId, ...data }, include: { writingTask: true } });
+
+  return NextResponse.json(submission, { status: existing ? 200 : 201 });
 }

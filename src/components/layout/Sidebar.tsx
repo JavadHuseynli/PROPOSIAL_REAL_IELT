@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { syncAttempt } from "@/lib/offline/sync";
 import { usePathname } from "next/navigation";
 import { useSession, signOut } from "next-auth/react";
 import { useEffect, useState } from "react";
@@ -15,6 +16,7 @@ const navByRole: Record<string, NavItem[]> = {
     { label: "İstifadəçilər", href: "/admin/users" },
     { label: "Qruplar", href: "/admin/groups" },
     { label: "Testlər", href: "/admin/tests" },
+    { label: "Test İdxalı", href: "/admin/import" },
     { label: "Imtahan Tarixi", href: "/admin/exam-schedule" },
     { label: "Nəzarət", href: "/admin/monitoring" },
     { label: "Hesabatlar", href: "/admin/reports" },
@@ -125,12 +127,9 @@ export function Sidebar() {
         // Auto submit all in-progress attempts
         fetch("/api/attempts").then(r => r.json()).then(attempts => {
           const inProgress = attempts.filter((a: any) => a.status === "IN_PROGRESS");
+          // Upload anything saved locally first, then close; offline attempts stay queued.
           for (const a of inProgress) {
-            fetch(`/api/attempts/${a.id}`, {
-              method: "PUT",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ answers: [], status: "COMPLETED" }),
-            }).catch(() => {});
+            syncAttempt(a.id, { complete: true }).catch(() => {});
           }
         }).catch(() => {});
         // Countdown then logout
