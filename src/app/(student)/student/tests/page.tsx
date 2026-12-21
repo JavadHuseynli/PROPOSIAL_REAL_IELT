@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { bandFromCorrect, formatBand } from "@/lib/band";
 import { useEffect, useState } from "react";
 
 interface Test {
@@ -165,7 +166,9 @@ export default function StudentTestsPage() {
                         </span>
                         {completedAttempt.score !== null && (
                           <span className="text-sm font-bold text-green-800">
-                            Bal: {completedAttempt.score}
+                            {test.type === "LISTENING" || test.type === "READING"
+                              ? `${completedAttempt.score}/${test._count.questions} · Band ${formatBand(bandFromCorrect(completedAttempt.score, test._count.questions))}`
+                              : `Bal: ${completedAttempt.score}`}
                           </span>
                         )}
                       </div>

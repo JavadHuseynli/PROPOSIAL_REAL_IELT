@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { syncAttempt } from "@/lib/offline/sync";
+import { syncAllPending, syncAttempt } from "@/lib/offline/sync";
 import { usePathname } from "next/navigation";
 import { useSession, signOut } from "next-auth/react";
 import { useEffect, useState } from "react";
@@ -155,13 +155,33 @@ export function Sidebar() {
     return () => clearInterval(interval);
   }, [role]);
 
-  const handleLogout = () => {
-    if (role === "STUDENT" && examActive && progress && !progress.allCompleted) {
-      setShowExitWarning(true);
-      return;
+  const [loggingOut, setLoggingOut] = useState(false);
+  const unfinished = role === "STUDENT" && !!progress && !progress.allCompleted;
+
+  // Students may leave at any time. Answers saved on this computer are uploaded first
+  // (at most a few seconds); an unfinished test stays open and can be continued later.
+  const doLogout = async () => {
+    setLoggingOut(true);
+    if (role === "STUDENT") {
+      await Promise.race([syncAllPending().catch(() => []), new Promise((r) => setTimeout(r, 5000))]);
     }
     signOut({ callbackUrl: "/login" });
   };
+
+  const handleLogout = () => {
+    if (unfinished) {
+      setShowExitWarning(true);
+      return;
+    }
+    doLogout();
+  };
+
+  // The exam page hides this menu and asks for logout through an event.
+  useEffect(() => {
+    const onRequest = () => handleLogout();
+    window.addEventListener("ielts:logout", onRequest);
+    return () => window.removeEventListener("ielts:logout", onRequest);
+  });
 
   return (
     <aside className="fixed left-0 top-0 z-40 h-screen w-64 border-r border-border bg-card">
@@ -251,16 +271,10 @@ export function Sidebar() {
         })()}
         <button
           onClick={handleLogout}
-          className={cn(
-            "w-full rounded-md px-3 py-2 text-sm text-destructive-foreground",
-            role === "STUDENT" && examActive && progress && !progress.allCompleted
-              ? "bg-gray-400 cursor-not-allowed"
-              : "bg-destructive hover:bg-destructive/90"
-          )}
+          disabled={loggingOut}
+          className="w-full rounded-md bg-destructive px-3 py-2 text-sm text-destructive-foreground hover:bg-destructive/90 disabled:opacity-60"
         >
-          {role === "STUDENT" && examActive && progress && !progress.allCompleted
-            ? "Tapşırıqları bitirin"
-            : "Çıxış"}
+          {loggingOut ? "Çıxılır..." : "Çıxış"}
         </button>
       </div>
 
@@ -286,36 +300,44 @@ export function Sidebar() {
         </div>
       )}
 
-      {/* Exit warning modal */}
+      {/* Exit confirmation: leaving is allowed, but say what is unfinished */}
       {showExitWarning && (
         <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/70">
           <div className="w-full max-w-sm rounded-lg bg-white p-6 text-center shadow-2xl">
-            <div className="mb-3 text-4xl">🚫</div>
-            <h2 className="mb-2 text-lg font-bold text-gray-900">Çıxış mümkün deyil!</h2>
+            <h2 className="mb-2 text-lg font-bold text-gray-900">Sistemdən çıxmaq istəyirsiniz?</h2>
             <p className="mb-1 text-sm text-gray-600">
-              Bütün tapşırıqları tamamlamadan sistemdən çıxa bilməzsiniz.
+              Bütün tapşırıqlar hələ tamamlanmayıb. Cavablarınız saxlanılır; imtahan vaxtı bitməyibsə,
+              yenidən daxil olub davam edə bilərsiniz.
             </p>
             <div className="my-4 space-y-2 text-left">
               {progress && (
                 <>
-                  <div className={`flex items-center gap-2 rounded px-3 py-2 text-sm ${progress.LISTENING ? "bg-green-50 text-green-700" : "bg-red-50 text-red-600"}`}>
-                    {progress.LISTENING ? "✓" : "✗"} Listening
+                  <div className={`flex items-center gap-2 rounded px-3 py-2 text-sm ${progress.LISTENING ? "bg-green-50 text-green-700" : "bg-amber-50 text-amber-800"}`}>
+                    {progress.LISTENING ? "✓" : "…"} Listening
                   </div>
-                  <div className={`flex items-center gap-2 rounded px-3 py-2 text-sm ${progress.READING ? "bg-green-50 text-green-700" : "bg-red-50 text-red-600"}`}>
-                    {progress.READING ? "✓" : "✗"} Reading
+                  <div className={`flex items-center gap-2 rounded px-3 py-2 text-sm ${progress.READING ? "bg-green-50 text-green-700" : "bg-amber-50 text-amber-800"}`}>
+                    {progress.READING ? "✓" : "…"} Reading
                   </div>
-                  <div className={`flex items-center gap-2 rounded px-3 py-2 text-sm ${progress.WRITING ? "bg-green-50 text-green-700" : "bg-red-50 text-red-600"}`}>
-                    {progress.WRITING ? "✓" : "✗"} Writing
+                  <div className={`flex items-center gap-2 rounded px-3 py-2 text-sm ${progress.WRITING ? "bg-green-50 text-green-700" : "bg-amber-50 text-amber-800"}`}>
+                    {progress.WRITING ? "✓" : "…"} Writing
                   </div>
                 </>
               )}
             </div>
-            <button
-              onClick={() => setShowExitWarning(false)}
-              className="w-full rounded-md bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary/90"
-            >
-              Davam et
-            </button>
+            <div className="flex gap-2">
+              <button
+                onClick={() => setShowExitWarning(false)}
+                className="flex-1 rounded-md border border-gray-300 px-4 py-2 text-sm font-medium text-gray-800 hover:bg-gray-50"
+              >
+                Davam et
+              </button>
+              <button
+                onClick={() => { setShowExitWarning(false); doLogout(); }}
+                className="flex-1 rounded-md bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700"
+              >
+                Çıxış et
+              </button>
+            </div>
           </div>
         </div>
       )}

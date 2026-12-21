@@ -1,5 +1,6 @@
 "use client";
 
+import { bandFromCorrect, formatBand } from "@/lib/band";
 import { useEffect, useState } from "react";
 
 interface Attempt {
@@ -124,7 +125,9 @@ export default function ResultsPage() {
                     <div className="flex items-center gap-3">
                       {a.score !== null ? (
                         <span className="rounded-full bg-primary/10 px-3 py-1 text-sm font-bold text-primary">
-                          Bal: {a.score}
+                          {a.test.type === "LISTENING" || a.test.type === "READING"
+                            ? `${a.score}/40 · Band ${formatBand(bandFromCorrect(a.score))}`
+                            : `Bal: ${a.score}`}
                         </span>
                       ) : a.status === "COMPLETED" ? (
                         <span className="rounded-full bg-yellow-100 px-3 py-1 text-xs font-medium text-yellow-700">

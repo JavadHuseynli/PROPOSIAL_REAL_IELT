@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import Link from "next/link";
 import { formatDate } from "@/lib/utils";
 import { formatAnswer, parseOptions, resolveSelections } from "@/lib/questions";
+import { bandFromCorrect, formatBand } from "@/lib/band";
 
 interface Answer {
   id: string;
@@ -136,6 +137,7 @@ export default function TestResultPage() {
   const earnedPoints = attempt.summary?.earnedPoints ?? attempt.answers.reduce((sum, a) => sum + (a.points || 0), 0);
   const totalPoints = attempt.summary?.totalPoints ?? attempt.answers.reduce((sum, a) => sum + (a.question.points || 0), 0);
   const totalCount = totalPoints;
+  const hasBand = attempt.test.type === "LISTENING" || attempt.test.type === "READING";
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
@@ -163,14 +165,23 @@ export default function TestResultPage() {
       {isListeningOrReading && (
         <>
           {/* Score Summary */}
-          <div className="grid grid-cols-2 gap-4">
+          <div className={`grid gap-4 ${hasBand ? "grid-cols-3" : "grid-cols-2"}`}>
             <div className="rounded-lg border border-border bg-card p-6 text-center">
-              <p className="text-sm text-muted-foreground">Bal</p>
-              <p className="mt-1 text-4xl font-bold text-primary">
-                {earnedPoints}
+              <p className="text-sm text-muted-foreground">Doğru cavablar</p>
+              <p className="mt-1 text-4xl font-bold text-green-600">
+                {earnedPoints}/{totalPoints}
               </p>
-              <p className="text-xs text-muted-foreground">{totalPoints} baldan</p>
+              <p className="text-xs text-muted-foreground">{totalPoints} sualdan {earnedPoints} düz</p>
             </div>
+            {hasBand && (
+              <div className="rounded-lg border-2 border-primary/40 bg-primary/5 p-6 text-center">
+                <p className="text-sm text-muted-foreground">IELTS Band Score</p>
+                <p className="mt-1 text-4xl font-bold text-primary">
+                  {formatBand(bandFromCorrect(earnedPoints, totalPoints))}
+                </p>
+                <p className="text-xs text-muted-foreground">IELTS Academic cədvəli ilə</p>
+              </div>
+            )}
             <div className="rounded-lg border border-border bg-card p-6 text-center">
               <p className="text-sm text-muted-foreground">Yanlış və ya boş</p>
               <p className="mt-1 text-4xl font-bold text-destructive">

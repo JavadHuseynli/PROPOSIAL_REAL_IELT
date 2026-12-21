@@ -265,6 +265,14 @@ export default function TestTakingPage() {
     };
   }, [timeLeft !== null]);
 
+  // The test timer never runs past the end of the exam: with 45 minutes of the exam left,
+  // a 60-minute test starts at 45:00.
+  useEffect(() => {
+    if (!examDeadline || timeLeft === null) return;
+    const remaining = Math.max(0, Math.floor((examDeadline.getTime() - Date.now()) / 1000));
+    if (timeLeft > remaining) setTimeLeft(remaining);
+  }, [examDeadline, timeLeft]);
+
   // Auto-submit when timer reaches 0
   useEffect(() => {
     if (timeLeft === 0 && attempt && !submitting) {
@@ -558,6 +566,12 @@ export default function TestTakingPage() {
               >
                 {submitting ? "Göndərilir..." : "Testi Bitir"}
               </button>
+              <button
+                onClick={() => window.dispatchEvent(new Event("ielts:logout"))}
+                className="rounded-md border border-destructive/40 px-3 py-2 text-sm font-medium text-destructive hover:bg-destructive/10"
+              >
+                Çıxış
+              </button>
             </div>
           </div>
         </div>
@@ -645,6 +659,12 @@ export default function TestTakingPage() {
             className="w-full rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50"
           >
             {submitting ? "Göndərilir..." : "Testi Bitir"}
+          </button>
+          <button
+            onClick={() => window.dispatchEvent(new Event("ielts:logout"))}
+            className="w-full rounded-md border border-destructive/40 px-4 py-2 text-sm font-medium text-destructive hover:bg-destructive/10"
+          >
+            Sistemdən çıxış
           </button>
 
           <div
