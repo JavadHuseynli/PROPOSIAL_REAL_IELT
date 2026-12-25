@@ -975,13 +975,9 @@ function QuestionRenderer({
           {question.instruction}
         </div>
       )}
-      <p className="mb-4 text-sm font-medium leading-7 text-foreground">
-        <span className="mr-2 text-primary">Sual {number}.</span>
-        {renderInlineBlanks ? renderTextWithInlineBlanks(question.questionText) : question.questionText}
-      </p>
-
       {question.imageUrl && (
         <div className="mb-4">
+          {/* Above the question: "label the diagram" questions refer to it */}
           <img
             src={question.imageUrl}
             alt={`Sual ${number} şəkli`}
@@ -989,6 +985,11 @@ function QuestionRenderer({
           />
         </div>
       )}
+      <p className="mb-4 text-sm font-medium leading-7 text-foreground">
+        <span className="mr-2 text-primary">Sual {number}.</span>
+        {renderInlineBlanks ? renderTextWithInlineBlanks(question.questionText) : question.questionText}
+      </p>
+
 
       {/* MULTIPLE_CHOICE */}
       {question.questionType === "MULTIPLE_CHOICE" && (

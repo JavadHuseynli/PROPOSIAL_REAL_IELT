@@ -40,6 +40,8 @@ export interface PlannedQuestion {
   correctAnswer: string;
   points: number;
   instruction: string | null;
+  /** Optional picture file shown above the question (e.g. a diagram to label). */
+  image: string;
 }
 
 export interface PlannedWriting {
@@ -214,6 +216,7 @@ export function parseWorkbook(wb: RawWorkbook): { plan: ImportPlan; problems: Pr
       correctAnswer,
       points: span,
       instruction: isNewGroup ? instruction : null,
+      image: str(r.Image),
     });
   });
   lastInstruction = {};
@@ -258,10 +261,11 @@ export function parseWorkbook(wb: RawWorkbook): { plan: ImportPlan; problems: Pr
     writing.push({ taskType: task === 1 ? "TASK1" : "TASK2", prompt, image: str(r.Image), minWords, maxWords });
   });
 
-  const files = [
+  const files = Array.from(new Set([
     ...sections.map((s) => s.audio).filter(Boolean),
     ...writing.map((w) => w.image).filter(Boolean),
-  ];
+    ...questions.map((q) => q.image).filter(Boolean),
+  ]));
 
   return { plan: { variant, title, durations, sections, questions, writing, files }, problems };
 }

@@ -42,6 +42,7 @@ export async function createTestsFromPlan(plan: ImportPlan, fileUrls: Record<str
             order: q.start,
             points: q.points,
             instruction: q.instruction,
+            imageUrl: url(q.image),
             passageTitle: isFirst ? sec?.title || null : null,
             passageText: isFirst && type === "READING" ? sec?.text || null : null,
           };
